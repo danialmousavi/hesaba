@@ -147,9 +147,14 @@ try {
   assert.equal((await (await fetch(purchaseUrl, { headers: foreignHeaders })).json()).invoices.length, 0);
   const endpoint = `${base}/api/ai/draft`, call = (body = { message: "فروش نقدی ۱۰۰۰ ریال", fiscalYearId }) => fetch(endpoint, { method: "POST", headers, body: JSON.stringify(body) });
   const chatEndpoint = `${base}/api/ai/chat`, chat = (message) => fetch(chatEndpoint, { method: "POST", headers, body: JSON.stringify({ message, fiscalYearId, history: [] }) });
+  const workflowEndpoint = `${base}/api/ai/workflows`, workflow = (body, requestHeaders = headers) => fetch(workflowEndpoint, { method: "POST", headers: requestHeaders, body: JSON.stringify(body) });
+  assert.equal((await fetch(workflowEndpoint, { method: "POST" })).status, 403);
+  const paymentWorkflow = await workflow({ action: "SUPPLIER_PAYMENT" }); assert.equal(paymentWorkflow.status, 200, await paymentWorkflow.clone().text()); const paymentWorkflowBody = await paymentWorkflow.json(); assert.equal(paymentWorkflowBody.workflow.action, "SUPPLIER_PAYMENT"); assert.ok(paymentWorkflowBody.workflow.fields.some((field) => field.name === "partyId"));
+  const accountWorkflow = await workflow({ action: "PARTY_ACCOUNT_LINK", purpose: "PAYABLE" }); assert.equal(accountWorkflow.status, 200, await accountWorkflow.clone().text()); assert.equal((await accountWorkflow.json()).workflow.next, "CONFIRM_PARTY_ACCOUNT_LINK");
   const greeting = await chat("سلام"); assert.equal(greeting.status, 200, await greeting.clone().text()); assert.equal((await greeting.json()).kind, "message");
   const summary = await chat("خلاصه عملکرد این سال را بگو"); assert.equal(summary.status, 200, await summary.clone().text()); assert.equal((await summary.json()).kind, "report");
   const intent = await chat("یک پیش‌نویس درآمد بساز"); assert.equal(intent.status, 200, await intent.clone().text()); assert.equal((await intent.json()).kind, "draft");
+  const masterIntent = await chat("یک مشتری جدید ثبت کن"); assert.equal(masterIntent.status, 200, await masterIntent.clone().text()); const masterIntentBody = await masterIntent.json(); assert.equal(masterIntentBody.kind, "workflow"); assert.equal(masterIntentBody.workflowAction, "CREATE_PARTY");
   reply = "کدینگ حساب‌ها برای تعریف حساب‌های مالی استفاده می‌شود.";
   const navigation = await chat("کدینگ حساب‌ها کجاست؟"); assert.equal(navigation.status, 200, await navigation.clone().text()); assert.equal((await navigation.json()).navigation.href, "/dashboard/accounts");
   const invoiceGuide = await chat("چطور فاکتور فروش ثبت کنم؟"); assert.equal(invoiceGuide.status, 200, await invoiceGuide.clone().text()); const invoiceGuideBody = await invoiceGuide.json(); assert.equal(invoiceGuideBody.kind, "message"); assert.equal(invoiceGuideBody.navigation.href, "/dashboard/invoices");
