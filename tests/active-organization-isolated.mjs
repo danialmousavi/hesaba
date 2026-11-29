@@ -253,6 +253,14 @@ try {
   assert.equal((await paymentPost(paymentBody, { ...headers(first), "x-expected-organization-id": orgB })).status, 409);
   assert.equal((await paymentPost(paymentBody)).status, 201);
   const paymentReplay = await paymentPost(paymentBody); assert.equal(paymentReplay.status, 200); assert.equal((await paymentReplay.json()).replay, true);
+  const purchaseUrl = `${base}/api/purchase-invoices`;
+  const purchaseBody = { fiscalYearId: yearA, supplierId: partyId, supplierReference: "organization-test", date: "2026-06-06", taxAccountId: null, lines: [{ productId, debitAccountId: ledgerOther, quantity: "1", unitPrice: "10", discountAmount: "0", taxAmount: "0" }] };
+  const purchaseCreated = await fetch(purchaseUrl, { method: "POST", headers: journalHeaders, body: JSON.stringify(purchaseBody) });
+  assert.equal(purchaseCreated.status, 201, await purchaseCreated.clone().text());
+  const purchaseId = (await purchaseCreated.json()).invoice.id;
+  assert.equal((await fetch(`${purchaseUrl}/${purchaseId}/post`, { method: "POST", headers: journalHeaders })).status, 200);
+  const purchaseListB = await fetch(purchaseUrl, { headers: headers(second) }); assert.equal(purchaseListB.status, 200); assert.equal((await purchaseListB.json()).invoices.length, 0);
+  assert.equal((await fetch(`${base}/api/supplier-payments/invoices?partyId=${partyId}`, { headers: headers(second) })).status, 404);
   assert.equal((await (await fetch(paymentUrl, { headers: headers(second) })).json()).total, 0);
   assert.equal((await (await fetch(linkUrl, { headers: headers(first) })).json()).links[0].account.id, accountA);
   assert.equal((await (await fetch(productUrl, { headers: headers(first) })).json()).total, 1);
@@ -263,6 +271,9 @@ try {
   assert.equal((await fetch(`${productUrl}/${productId}`, { method: "PATCH", headers: { ...headers(first), "x-expected-organization-id": orgB }, body: JSON.stringify({ name: "wrong organization" }) })).status, 403);
   await db.query('UPDATE "Membership" SET role=\'ACCOUNTANT\' WHERE "userId"=$1 AND "organizationId"=$2', [first.user.id, orgB]);
   assert.equal((await (await get(second)).json()).active.role, "ACCOUNTANT");
+  assert.equal((await fetch(purchaseUrl, { method: "POST", headers: journalHeaders, body: JSON.stringify(purchaseBody) })).status, 409);
+  assert.equal((await fetch(`${purchaseUrl}/${purchaseId}/post`, { method: "POST", headers: { ...headers(first), "x-expected-organization-id": orgB } })).status, 404);
+  assert.equal((await (await fetch(purchaseUrl, { headers: headers(first) })).json()).invoices.length, 0);
   assert.equal((await partyPost(orgA)).status, 409);
   assert.equal((await fetch(`${partyUrl}/${partyId}`, { method: "PATCH", headers: { ...headers(first), "x-expected-organization-id": orgB }, body: JSON.stringify({ name: "Cross organization" }) })).status, 404);
   assert.equal((await fetch(linkUrl, { headers: headers(first) })).status, 404);

@@ -26,7 +26,10 @@ export function ProfileSettings() {
     } catch (error) { setLoadError(error instanceof Error ? error.message : "ارتباط با سرور برقرار نشد."); }
   }
 
-  useEffect(() => { void loadProfile(); }, []);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void loadProfile(); }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   async function updateProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

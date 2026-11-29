@@ -1,0 +1,55 @@
+"use client";
+
+import { organizationFetch as fetch } from "@/lib/organization-fetch";
+import Link from "next/link";
+import { useState, type FormEvent } from "react";
+
+type Year = { id: string; name: string; startDate: string; endDate: string };
+type FinancialDraft = { kind: "INCOME" | "EXPENSE"; fiscalYearId: string; date: string; amount: string; description: string; paymentMethod: "CASH" | "BANK_TRANSFER" | "OTHER"; categoryAccountId: string; settlementAccountId: string };
+type InvoiceDraft = { kind: "INVOICE"; fiscalYearId: string; customerId: string; date: string; description: string | null; lines: Array<{ productId: string; quantity: string; unitPrice: string; discountAmount: string; taxAmount: string }> };
+type Draft = FinancialDraft | InvoiceDraft;
+type ChatMessage = { id: number; role: "user" | "assistant"; content: string; draft?: Draft; totals?: Record<string, string>; navigation?: { title: string; href: string; description: string } };
+const field = "block w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100";
+const money = (value: string) => BigInt(value).toLocaleString("fa-IR");
+const kindLabel = (kind: Draft["kind"]) => kind === "INCOME" ? "درآمد" : kind === "EXPENSE" ? "هزینه" : "فاکتور فروش";
+const welcome: ChatMessage = { id: 0, role: "assistant", content: "سلام! من دستیار حسابا هستم. می‌توانید سؤال عمومی بپرسید، خلاصه مالی یا تراز آزمایشی بخواهید، یا با درخواست صریح یک پیش‌نویس درآمد، هزینه یا فاکتور بسازید." };
+
+export function AssistantWorkspace({ years, canDraft }: { years: Year[]; canDraft: boolean }) {
+  const [yearId, setYearId] = useState(years[0]?.id ?? ""), [message, setMessage] = useState(""), [messages, setMessages] = useState<ChatMessage[]>([welcome]);
+  const [pending, setPending] = useState(false), [error, setError] = useState(""), [confirming, setConfirming] = useState<Draft | null>(null), [nextId, setNextId] = useState(1);
+  function append(item: Omit<ChatMessage, "id">) { setMessages((list) => [...list, { ...item, id: nextId }]); setNextId((value) => value + 1); }
+  async function send(event?: FormEvent<HTMLFormElement>, suggestion?: string) {
+    event?.preventDefault(); const content = (suggestion ?? message).trim(); if (!content || pending) return;
+    const history = messages.slice(-8).map(({ role, content: text }) => ({ role, content: text }));
+    setError(""); setMessage(""); setPending(true); append({ role: "user", content });
+    try {
+      const response = await fetch("/api/ai/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message: content, fiscalYearId: yearId || undefined, history }) });
+      const body = await response.json(); if (!response.ok) throw new Error(body.error || "پاسخ‌گویی دستیار انجام نشد.");
+      if (body.kind !== "draft") { append({ role: "assistant", content: body.content, ...(body.kind === "report" ? { totals: body.report?.totals } : {}), ...(body.navigation ? { navigation: body.navigation } : {}) }); return; }
+      if (!canDraft) { append({ role: "assistant", content: "با نقش مشاهده‌گر امکان ساخت پیش‌نویس ندارید." }); return; }
+      const drafted = await fetch("/api/ai/draft", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message: content, fiscalYearId: yearId }) });
+      const draftBody = await drafted.json(); if (!drafted.ok) throw new Error(draftBody.error || "ساخت پیش‌نویس انجام نشد.");
+      append({ role: "assistant", content: "پیش‌نویس پیشنهادی آماده است. پیش از ثبت، آن را بررسی کنید.", draft: draftBody.draft as Draft });
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "ارتباط با دستیار برقرار نشد."); }
+    finally { setPending(false); }
+  }
+  async function confirmDraft() {
+    const draft = confirming; if (!draft) return; setPending(true); setError("");
+    try {
+      const url = draft.kind === "INVOICE" ? "/api/invoices" : "/api/transactions";
+      const payload = draft.kind === "INVOICE" ? { fiscalYearId: draft.fiscalYearId, customerId: draft.customerId, date: draft.date, description: draft.description, lines: draft.lines } : { fiscalYearId: draft.fiscalYearId, type: draft.kind, date: draft.date, amount: draft.amount, description: draft.description, paymentMethod: draft.paymentMethod, categoryAccountId: draft.categoryAccountId, settlementAccountId: draft.settlementAccountId };
+      const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) }); const body = await response.json(); if (!response.ok) throw new Error(body.error || "ثبت پیش‌نویس انجام نشد.");
+      append({ role: "assistant", content: `${kindLabel(draft.kind)} به‌صورت پیش‌نویس ثبت شد. ثبت نهایی عملیات همچنان جداگانه است.` }); setConfirming(null);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "ارتباط با سرور برقرار نشد."); } finally { setPending(false); }
+  }
+  return <div className="mt-8 grid gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
+    <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm"><header className="flex items-center justify-between gap-4 border-b border-slate-100 bg-gradient-to-l from-emerald-50 to-white px-5 py-5 sm:px-7"><div><p className="text-sm font-semibold text-emerald-700">دستیار حسابا</p><h2 className="mt-1 font-modam text-xl font-bold">گفت‌وگوی مالی شما</h2></div><span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">محلی و امن</span></header>
+      <div aria-live="polite" className="min-h-[430px] space-y-5 bg-slate-50/60 p-5 sm:p-7">{messages.map((item) => <article key={item.id} className={item.role === "user" ? "mr-auto max-w-[88%] rounded-2xl rounded-bl-md bg-emerald-700 px-4 py-3 text-sm leading-7 text-white" : "ml-auto max-w-[92%] rounded-2xl rounded-br-md border border-slate-200 bg-white px-4 py-3 text-sm leading-7 text-slate-800 shadow-sm"}><p>{item.content}</p>{item.totals && <ReportDetails totals={item.totals} />}{item.navigation && <Link href={item.navigation.href} className="mt-4 block rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 font-semibold text-emerald-900 hover:bg-emerald-100">رفتن به «{item.navigation.title}»<span className="mr-2 text-emerald-700">←</span><span className="mt-1 block text-xs font-normal leading-6 text-emerald-800">{item.navigation.description}</span></Link>}{item.draft && <DraftPreview draft={item.draft} onConfirm={() => setConfirming(item.draft!)} />}</article>)}{pending && <div role="status" className="ml-auto w-fit rounded-2xl rounded-br-md border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">دستیار در حال پاسخ‌گویی است…</div>}</div>
+      <form onSubmit={(event) => void send(event)} className="border-t border-slate-100 bg-white p-4 sm:p-5"><div className="flex items-end gap-3"><textarea value={message} onChange={(event) => setMessage(event.target.value)} rows={2} maxLength={1500} placeholder="پیامتان را بنویسید…" className={`${field} resize-none`} /><button disabled={pending || !message.trim()} className="rounded-2xl bg-emerald-700 px-5 py-3 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50">ارسال</button></div>{error && <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-sm leading-6 text-red-700">{error}</p>}</form>
+    </section>
+    <aside className="h-fit rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="font-modam text-lg font-bold">زمینه مالی</h2><label className="mt-5 block text-sm font-medium">سال مالی<select value={yearId} onChange={(event) => setYearId(event.target.value)} disabled={!years.length} className={`mt-2 ${field}`}>{years.length ? years.map((year) => <option key={year.id} value={year.id}>{year.name}</option>) : <option>سال مالی باز ندارید</option>}</select></label><p className="mt-4 text-xs leading-6 text-slate-500">سال انتخابی فقط برای گزارش‌ها و پیش‌نویس استفاده می‌شود.</p><div className="mt-5 space-y-2"><p className="text-sm font-semibold">پیشنهادهای سریع</p>{["سلام", "خلاصه عملکرد این سال را بگو", "سود و زیان این سال چقدر است؟", "تراز آزمایشی را نشان بده", "کدینگ حساب‌ها چیست و کجاست؟", "چطور مشتری جدید ثبت کنم؟", "صفحه کالا و خدمات کجاست؟", "یک پیش‌نویس درآمد بساز", "یک پیش‌نویس هزینه بساز", "می‌خواهم فاکتور فروش بسازم", "دریافت از مشتری را از کجا ثبت کنم؟", "پرداخت به تأمین‌کننده کجاست؟", "چگونه سال مالی را ببندم؟"].map((item) => <button key={item} type="button" disabled={pending} onClick={() => void send(undefined, item)} className="block w-full rounded-xl bg-slate-50 px-3 py-2.5 text-right text-sm text-slate-700 hover:bg-emerald-50 hover:text-emerald-900 disabled:opacity-50">{item}</button>)}</div></aside>
+    {confirming && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-4" role="dialog" aria-modal="true" aria-labelledby="ai-confirm-title"><div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"><h2 id="ai-confirm-title" className="font-modam text-xl font-bold">ثبت پیش‌نویس پیشنهادی</h2><p className="mt-3 text-sm leading-7 text-slate-600">این اقدام یک پیش‌نویس {kindLabel(confirming.kind)} ایجاد می‌کند. ثبت نهایی عملیات مالی جداگانه است.</p><div className="mt-6 flex flex-wrap gap-3"><button type="button" disabled={pending} onClick={() => void confirmDraft()} className="rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{pending ? "در حال ثبت…" : "تأیید و ثبت پیش‌نویس"}</button><button type="button" disabled={pending} onClick={() => setConfirming(null)} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700">انصراف</button></div></div></div>}
+  </div>;
+}
+function ReportDetails({ totals }: { totals: Record<string, string> }) { return <dl className="mt-3 grid gap-2 rounded-xl bg-slate-50 p-3 text-xs text-slate-700">{Object.entries(totals).map(([key, value]) => <div key={key} className="flex justify-between gap-3"><dt>{key === "revenue" ? "درآمد" : key === "expenses" ? "هزینه" : key === "profit" ? "سود/زیان" : key === "debit" ? "بدهکار" : key === "credit" ? "بستانکار" : key}</dt><dd className="font-semibold">{money(value)} ریال</dd></div>)}</dl>; }
+function DraftPreview({ draft, onConfirm }: { draft: Draft; onConfirm: () => void }) { const date = new Intl.DateTimeFormat("fa-IR", { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${draft.date}T00:00:00.000Z`)); return <div className="mt-4 rounded-xl bg-emerald-50 p-4 text-sm leading-7 text-emerald-950"><p className="font-semibold">پیشنهاد: {kindLabel(draft.kind)}</p><p>تاریخ: {date}</p>{draft.kind === "INVOICE" ? <><p>تعداد اقلام: {draft.lines.length}</p><p>شرح: {draft.description || "—"}</p></> : <><p>مبلغ: {money(draft.amount)} ریال</p><p>شرح: {draft.description}</p></>}<button type="button" onClick={onConfirm} className="mt-4 w-full rounded-lg border border-emerald-700 px-4 py-2.5 text-sm font-semibold text-emerald-800 hover:bg-white">بررسی و تأیید ثبت پیش‌نویس</button></div>; }

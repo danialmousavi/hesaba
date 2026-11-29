@@ -130,6 +130,7 @@ model Organization {
   financialTransactions FinancialTransaction[]
   invoices Invoice[]
   payments Payment[]
+  purchaseInvoices PurchaseInvoice[]
 }
 
 model Product {
@@ -147,6 +148,7 @@ model Product {
   updatedAt      DateTime     @updatedAt
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   invoiceLines   InvoiceLine[]
+  purchaseLines  PurchaseInvoiceLine[]
 
   @@unique([organizationId, id])
   @@unique([organizationId, code])
@@ -171,6 +173,7 @@ model Party {
   accountEvents  PartyAccountEvent[]
   invoices       Invoice[]
   payments       Payment[]
+  purchaseInvoices PurchaseInvoice[]
 
   @@unique([organizationId, id])
   @@index([organizationId, name])
@@ -242,6 +245,8 @@ model LedgerAccount {
   financialCategories FinancialTransaction[] @relation("FinancialCategory")
   financialSettlements FinancialTransaction[] @relation("FinancialSettlement")
   payments Payment[]
+  purchaseLines PurchaseInvoiceLine[]
+  purchaseTaxInvoices PurchaseInvoice[] @relation("PurchaseTaxAccount")
 
   @@unique([organizationId, code])
   @@unique([organizationId, id])
@@ -277,6 +282,7 @@ model FiscalYear {
   financialTransactions FinancialTransaction[]
   invoices Invoice[]
   payments Payment[]
+  purchaseInvoices PurchaseInvoice[]
   closingSource FiscalClosing? @relation("ClosingSource")
   closingTarget FiscalClosing? @relation("ClosingTarget")
 
@@ -304,6 +310,7 @@ model JournalEntry {
   financialTransaction FinancialTransaction?
   invoice Invoice?
   payment Payment?
+  purchaseInvoice PurchaseInvoice?
   reversal JournalReversal? @relation("OriginalJournal")
   reversalOf JournalReversal? @relation("ReversalJournal")
   invoiceCancellation InvoiceCancellation?
@@ -491,12 +498,106 @@ model Payment {
   settlementAccount   LedgerAccount      @relation(fields: [organizationId, settlementAccountId], references: [organizationId, id], onDelete: Restrict)
   journalEntry        JournalEntry?      @relation(fields: [organizationId, fiscalYearId, journalEntryId], references: [organizationId, fiscalYearId, id], onDelete: Restrict, map: "Payment_org_year_entry_fkey")
   allocations         PaymentAllocation[]
+  purchaseAllocations PurchasePaymentAllocation[]
 
   @@unique([organizationId, partyId, id, type], map: "Payment_org_party_id_type_key")
   @@unique([organizationId, requestKey], map: "Payment_org_request_key")
   @@unique([organizationId, fiscalYearId, journalEntryId], map: "Payment_org_year_entry_key")
   @@index([organizationId, fiscalYearId, date])
   @@index([organizationId, partyId, type])
+}
+
+model PurchaseInvoice {
+  id                String        @id @default(cuid())
+  organizationId    String
+  fiscalYearId      String
+  supplierId        String
+  supplierReference String
+  date              DateTime      @db.Date
+  status            InvoiceStatus @default(DRAFT)
+  description       String?
+  taxAccountId      String?
+  journalEntryId    String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  organization      Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  fiscalYear        FiscalYear    @relation(fields: [organizationId, fiscalYearId], references: [organizationId, id], onDelete: Restrict)
+  supplier          Party         @relation(fields: [organizationId, supplierId], references: [organizationId, id], onDelete: Restrict)
+  taxAccount        LedgerAccount? @relation("PurchaseTaxAccount", fields: [organizationId, taxAccountId], references: [organizationId, id], onDelete: Restrict)
+  journalEntry      JournalEntry? @relation(fields: [organizationId, fiscalYearId, journalEntryId], references: [organizationId, fiscalYearId, id], onDelete: Restrict)
+  lines             PurchaseInvoiceLine[]
+  allocations       PurchasePaymentAllocation[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, supplierId, id])
+  @@unique([organizationId, fiscalYearId, journalEntryId])
+  @@index([organizationId, fiscalYearId, date])
+  @@index([organizationId, supplierId, status])
+}
+
+model PurchaseInvoiceLine {
+  id             String @id @default(cuid())
+  organizationId String
+  invoiceId      String
+  productId      String
+  debitAccountId String
+  position       Int
+  productName    String
+  quantity       Decimal @db.Decimal(18, 3)
+  unitPrice      Decimal @db.Decimal(20, 0)
+  discountAmount Decimal @default(0) @db.Decimal(20, 0)
+  taxAmount      Decimal @default(0) @db.Decimal(20, 0)
+  invoice        PurchaseInvoice @relation(fields: [organizationId, invoiceId], references: [organizationId, id], onDelete: Cascade)
+  product        Product @relation(fields: [organizationId, productId], references: [organizationId, id], onDelete: Restrict)
+  debitAccount   LedgerAccount @relation(fields: [organizationId, debitAccountId], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, invoiceId, position])
+}
+
+model PurchasePaymentAllocation {
+  id             String @id @default(cuid())
+  organizationId String
+  supplierId     String
+  paymentId      String
+  paymentType    PaymentType @default(PAYMENT)
+  invoiceId      String
+  amount         Decimal @db.Decimal(20, 0)
+  createdAt      DateTime @default(now())
+  payment        Payment @relation(fields: [organizationId, supplierId, paymentId, paymentType], references: [organizationId, partyId, id, type], onDelete: Restrict)
+  invoice        PurchaseInvoice @relation(fields: [organizationId, supplierId, invoiceId], references: [organizationId, supplierId, id], onDelete: Restrict)
+
+  @@unique([organizationId, paymentId, invoiceId])
+  @@index([organizationId, invoiceId])
+}
+
+model PurchaseAllocationEvent {
+  id             String   @id @default(cuid())
+  organizationId String
+  allocationId   String
+  paymentId      String
+  invoiceId      String
+  supplierId     String
+  amount         Decimal  @db.Decimal(20, 0)
+  action         String
+  reason         String
+  actorId        String
+  actorName      String
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, allocationId, createdAt])
+  @@index([organizationId, paymentId, createdAt])
+}
+
+model PurchaseAllocationRequest {
+  organizationId String
+  requestKey     String
+  paymentId      String
+  invoiceId      String
+  amount         Decimal @db.Decimal(20, 0)
+  allocationId   String
+  createdAt      DateTime @default(now())
+
+  @@id([organizationId, requestKey])
 }
 
 model PaymentAllocation {

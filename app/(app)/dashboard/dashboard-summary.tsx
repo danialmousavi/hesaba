@@ -55,9 +55,9 @@ export function DashboardSummary({ years, cashAccounts }: { years: Year[]; cashA
       <div><h2 className="font-modam text-lg font-bold text-slate-900">خلاصه عملکرد</h2><p className="mt-1 text-sm text-slate-500">اطلاعات بر اساس سال مالی انتخاب‌شده</p></div>
       <label className="w-full text-sm font-medium text-slate-700 sm:w-64">سال مالی<select value={year} onChange={(event) => { setYear(event.target.value); setRange(null); setSummary(null); setError(""); }} className="mt-2 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100">{years.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.status === "OPEN" ? "باز" : "بسته"}</option>)}</select></label>
     </div>
-    <SalesOverview key={year} yearId={year} />
+    <SalesOverview key={`sales:${year}`} yearId={year} />
     <BalanceOverview yearId={year} accounts={cashAccounts} />
-    <DashboardDateFilter key={year} startDate={activeYear.startDate} endDate={activeYear.endDate} onApply={applyRange} />
+    <DashboardDateFilter key={`date-filter:${year}`} startDate={activeYear.startDate} endDate={activeYear.endDate} onApply={applyRange} />
     <p className="text-sm font-medium text-slate-700" aria-live="polite">بازه اعمال‌شده برای عملکرد و اسناد: {rangeLabel}</p>
     {error ? <div role="alert" className="rounded-xl bg-red-50 p-5 text-sm text-red-700">{error} <button type="button" onClick={() => { setError(""); setSummary(null); setAttempt((value) => value + 1); }} className="font-semibold underline underline-offset-4">تلاش دوباره</button></div> : !summary ? <p role="status" className="rounded-xl bg-white p-6 text-sm text-slate-600">در حال دریافت اطلاعات داشبورد…</p> : <>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
