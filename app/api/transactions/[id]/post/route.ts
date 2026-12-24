@@ -20,9 +20,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       if (!initial) return { status: 404, error: "پیش‌نویس پیدا نشد." } as const;
       await tx.$queryRaw`SELECT id FROM "FiscalYear" WHERE id = ${initial.fiscalYearId} AND "organizationId" = ${member.organizationId} FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM "FinancialTransaction" WHERE id = ${id.data} AND "organizationId" = ${member.organizationId} FOR UPDATE`;
-      const record = await tx.financialTransaction.findFirst({ where: { id: id.data, organizationId: member.organizationId }, select: { id: true, fiscalYearId: true, status: true, type: true, date: true, amount: true, description: true, categoryAccountId: true, settlementAccountId: true, fiscalYear: { select: { status: true, startDate: true, endDate: true } } } });
+      const record = await tx.financialTransaction.findFirst({ where: { id: id.data, organizationId: member.organizationId }, select: { id: true, fiscalYearId: true, status: true, updatedAt: true, type: true, date: true, amount: true, description: true, categoryAccountId: true, settlementAccountId: true, fiscalYear: { select: { status: true, startDate: true, endDate: true } } } });
       if (!record) return { status: 404, error: "پیش‌نویس پیدا نشد." } as const;
       if (record.status !== "DRAFT") return { status: 409, error: "این رویداد قبلاً ثبت نهایی شده است." } as const;
+      const expected = request.headers.get("x-expected-updated-at");
+      if (expected && expected !== record.updatedAt.toISOString()) {
+        return { status: 409, error: "پیش‌نویس تغییر کرده است. قبل از ثبت، نسخه جدید را بررسی کنید." } as const;
+      }
       if (record.fiscalYear.status !== "OPEN" || record.date < record.fiscalYear.startDate || record.date > record.fiscalYear.endDate) return { status: 409, error: "سال مالی بسته است یا تاریخ خارج از محدودهٔ آن است." } as const;
       const amount = record.amount.toFixed(0);
       if (BigInt(amount) <= 0n) return { status: 400, error: "مبلغ معتبر نیست." } as const;

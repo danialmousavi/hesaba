@@ -1,76 +1,112 @@
 "use client";
 
-import { focusTarget, useWorkspaceCommand } from "../commands";
-import { organizationFetch as fetch } from "@/lib/organization-fetch";
-
 import Link from "next/link";
-import { useId, useState, type FormEvent } from "react";
-import DatePicker, { DateObject } from "react-multi-date-picker";
-import persian from "react-date-object/calendars/persian";
-import gregorian from "react-date-object/calendars/gregorian";
-import persianFa from "react-date-object/locales/persian_fa";
-import gregorianEn from "react-date-object/locales/gregorian_en";
-import type { Account, Draft, Year } from "./types";
+import { useState, type FormEvent } from "react";
+import { ArrowDownLeft, ArrowUpRight, Save } from "lucide-react";
+import { organizationFetch as fetch } from "@/lib/organization-fetch";
+import { MoneyInput, PersianDatePicker } from "@/components/ui/fields";
+import { Button, Input, Select } from "@/components/ui/primitives";
+import { Drawer } from "@/components/ui/overlays";
+import { labels, methods, type Account, type Draft, type Operation, type Year } from "./types";
 
-const field = "mt-2 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100";
-const normalize = (value: string) => value.trim().replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 1632));
-const persianDate = (value: string) => new DateObject({ date: value, format: "YYYY-MM-DD", calendar: gregorian, locale: gregorianEn }).convert(persian, persianFa);
+type Props = {
+  years: Year[]; accounts: Account[]; initial?: Draft; operation: Operation;
+  onSaved: () => void; onCancel: () => void;
+};
 
-export function TransactionForm({ year, accounts, onCreated, initial, onCancel }: { year: Year; accounts: Account[]; onCreated: () => void; initial?: Draft; onCancel?: () => void }) {
-  const dateId = useId();
-  const [type, setType] = useState<"INCOME" | "EXPENSE">(initial?.type ?? "INCOME");
+export function TransactionForm({ years, accounts, initial, operation, onSaved, onCancel }: Props) {
+  const [type, setType] = useState(operation);
+  const [yearId, setYearId] = useState(initial?.fiscalYearId ?? years[0]?.id);
+  const year = years.find(y => y.id === yearId);
+  const [date, setDate] = useState(initial?.date.slice(0,10) ?? "");
+  const [amount, setAmount] = useState(initial?.amount ?? "");
   const [category, setCategory] = useState(initial?.categoryAccountId ?? "");
-  const [date, setDate] = useState<DateObject | null>(() => initial ? persianDate(initial.date.slice(0, 10)) : null);
+  const [dirty, setDirty] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-  useWorkspaceCommand(initial ? "" : "/dashboard/transactions", ({ action }) => {
-    if (pending || (action !== "INCOME" && action !== "EXPENSE")) return;
-    if (action !== type) {
-      if (category && !window.confirm("با تغییر نوع عملیات، حساب دسته‌بندی پاک می‌شود. ادامه می‌دهید؟")) return;
-      setType(action);
-      setCategory("");
-    }
-    focusTarget(dateId + "-amount");
-  });
-  const categories = accounts.filter((account) => account.type === (type === "INCOME" ? "REVENUE" : "EXPENSE"));
-  const settlementAccounts = accounts.filter((account) => account.type === "ASSET" && !account.assignedToParty);
-
+  const income = type === "INCOME";
+  const categories = accounts.filter(a => a.type === (income ? "REVENUE" : "EXPENSE"));
+  const settlements = accounts.filter(a => a.type === "ASSET" && !a.assignedToParty);
+  function close() {
+    if (!pending && (!dirty || window.confirm("تغییرات ذخیره‌نشده کنار گذاشته شود؟"))) onCancel();
+  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    setError(""); setSuccess("");
-    if (!date?.isValid) { setError("تاریخ را انتخاب کنید."); return; }
-    const value = normalize(String(data.get("amount") ?? "")).replace(/^0+(?=\d)/, "");
-    if (!/^[1-9]\d{0,19}$/.test(value)) { setError("مبلغ باید عدد صحیح مثبت و حداکثر ۲۰ رقم به ریال باشد."); return; }
-    const convertedDate = new DateObject(date).convert(gregorian, gregorianEn).format("YYYY-MM-DD");
-    if (convertedDate < year.startDate || convertedDate > year.endDate) { setError("تاریخ باید در محدوده سال مالی باز باشد."); return; }
-    setPending(true);
+    if (pending || !year) return;
+    const data = new FormData(event.currentTarget);
+    const description = String(data.get("description") ?? "").trim();
+    const settlementAccountId = data.get("settlement");
+    if (!/^[1-9]\d{0,19}$/.test(amount)) return setError("مبلغ باید مثبت و حداکثر ۲۰ رقم باشد.");
+    if (!date || date < year.startDate || date > year.endDate) return setError("تاریخی در سال مالی انتخاب کنید.");
+    if (!description) return setError("شرح را وارد کنید.");
+    if (!categories.some(a => a.id === category) || !settlements.some(a => a.id === settlementAccountId))
+      return setError("حساب‌های فعال و قابل استفاده را انتخاب کنید.");
+    setError(""); setPending(true);
     try {
-      const payload = { type, date: convertedDate, amount: value, description: data.get("description"), paymentMethod: data.get("paymentMethod"), categoryAccountId: category, settlementAccountId: data.get("settlementAccountId") };
-      const response = await fetch(initial ? `/api/transactions/${encodeURIComponent(initial.id)}` : "/api/transactions", { method: initial ? "PATCH" : "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(initial ? payload : { ...payload, fiscalYearId: year.id }) });
+      const response = await fetch(initial ? "/api/transactions/" + initial.id : "/api/transactions", {
+        method: initial ? "PATCH" : "POST", headers: { "content-type": "application/json", ...(initial ? { "x-expected-updated-at": initial.updatedAt } : {}) },
+        body: JSON.stringify({ ...(initial ? {} : { fiscalYearId: year.id }), type, date, amount, description,
+          categoryAccountId: category, settlementAccountId, paymentMethod: data.get("method") }),
+      });
       const body = await response.json();
-      if (!response.ok) { setError(body.error || (initial ? "ویرایش پیش‌نویس انجام نشد." : "ثبت پیش‌نویس انجام نشد.")); return; }
-      if (initial) { onCreated(); return; }
-      form.reset(); setType("INCOME"); setCategory(""); setDate(null); setSuccess("پیش‌نویس ذخیره شد و سند حسابداری ایجاد نشد. فهرست بر اساس فیلترهای فعلی نمایش داده می‌شود."); onCreated();
-    } catch { setError("ارتباط با سرور برقرار نشد. دوباره تلاش کنید."); }
+      if (!response.ok) return setError(body.error || "ذخیره پیش‌نویس انجام نشد.");
+      onSaved();
+    } catch { setError("پاسخ سرور دریافت نشد. پیش از تلاش دوباره، فهرست را بررسی کنید."); }
     finally { setPending(false); }
   }
-
-  return <form onSubmit={submit} className="mt-5 space-y-4">
-    <p className="text-sm text-slate-600">سال مالی باز: <span className="font-semibold text-slate-800">{year.name}</span></p>
-    <label className="block text-sm font-medium">نوع عملیات<select value={type} onChange={(event) => { setType(event.target.value as "INCOME" | "EXPENSE"); setCategory(""); }} className={field}><option value="INCOME">درآمد</option><option value="EXPENSE">هزینه</option></select></label>
-    <div className="text-sm font-medium"><label htmlFor={dateId}>تاریخ</label><DatePicker id={dateId} value={date} onChange={setDate} minDate={persianDate(year.startDate)} maxDate={persianDate(year.endDate)} calendar={persian} locale={persianFa} format="YYYY/MM/DD" inputClass={field} containerClassName="w-full" editable={false} placeholder="انتخاب تاریخ شمسی" /></div>
-    <label className="block text-sm font-medium">مبلغ (ریال)<input id={dateId + "-amount"} name="amount" defaultValue={initial?.amount} required inputMode="numeric" maxLength={20} dir="ltr" className={field} /><span className="mt-1 block text-xs leading-6 text-slate-500">عدد صحیح مثبت را بدون جداکننده وارد کنید.</span></label>
-    <label className="block text-sm font-medium">شرح<input name="description" defaultValue={initial?.description} required maxLength={500} className={field} /></label>
-    <label className="block text-sm font-medium">حساب {type === "INCOME" ? "درآمد" : "هزینه"}<select required value={category} onChange={(event) => setCategory(event.target.value)} className={field}><option value="">انتخاب حساب</option>{initial && category === initial.categoryAccountId && !categories.some((account) => account.id === category) && <option value={category} disabled>{initial.categoryAccount.code} — {initial.categoryAccount.name} (دیگر قابل انتخاب نیست)</option>}{categories.map((account) => <option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}</select></label>
-    <label className="block text-sm font-medium">حساب تسویه<select name="settlementAccountId" required defaultValue={initial?.settlementAccountId ?? ""} className={field}><option value="">انتخاب حساب</option>{initial && !settlementAccounts.some((account) => account.id === initial.settlementAccountId) && <option value={initial.settlementAccountId} disabled>{initial.settlementAccount.code} — {initial.settlementAccount.name} (دیگر قابل انتخاب نیست)</option>}{settlementAccounts.map((account) => <option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}</select><span className="mt-1 block text-xs leading-6 text-slate-500">یک حساب دارایی مناسب برای صندوق یا بانک انتخاب کنید.</span></label>
-    {(!categories.length || !settlementAccounts.length) && <p className="rounded-lg bg-slate-50 p-3 text-xs leading-6 text-slate-600">حساب فعال و بدون زیرحساب موردنیاز پیدا نشد. ابتدا آن را در <Link href="/dashboard/accounts" className="font-semibold text-emerald-700 underline">کدینگ حساب‌ها</Link> تعریف کنید.</p>}
-    <label className="block text-sm font-medium">روش دریافت یا پرداخت<select name="paymentMethod" defaultValue={initial?.paymentMethod ?? "CASH"} className={field}><option value="CASH">نقدی</option><option value="BANK_TRANSFER">انتقال بانکی</option><option value="OTHER">سایر</option></select></label>
-    {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm leading-6 text-red-700">{error}</p>}
-    {success && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm leading-6 text-emerald-800">{success}</p>}
-    <button disabled={pending || !categories.length || !settlementAccounts.length} className="w-full rounded-lg bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">{pending ? "در حال ذخیره…" : initial ? "ذخیره تغییرات" : "ذخیره پیش‌نویس"}</button>
-    {initial && <button type="button" disabled={pending} onClick={onCancel} className="w-full rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 disabled:opacity-50">انصراف از ویرایش</button>}
-  </form>;
+  return <Drawer open onOpenChange={open => { if (!open) close(); }} initialFocusId="transaction-amount"
+    title={(initial ? "ویرایش پیش‌نویس " : "ثبت ") + labels[type]}
+    description="پیش‌نویس پس از تأیید سند در گزارش‌ها محاسبه می‌شود.">
+    {!year ? <Link className="hs-button bg-emerald-50 text-emerald-900" href="/dashboard/fiscal-years">تعریف سال مالی باز ←</Link> :
+      <form onSubmit={submit} onChangeCapture={() => setDirty(true)}>
+        <fieldset disabled={pending} className="min-w-0 space-y-4 text-sm [&_label]:grid [&_label]:min-w-0 [&_label]:gap-2">
+          <div role="group" aria-label="نوع عملیات" className="grid grid-cols-2 gap-1 rounded-2xl bg-slate-100 p-1">
+            {(["INCOME","EXPENSE"] as const).map(value => <button key={value} type="button" aria-pressed={type === value}
+              data-operation={value} onClick={() => {
+                if (type !== value) { setType(value); setCategory(""); setDirty(true); setError(""); }
+              }} className={"hs-button aria-pressed:shadow-sm " + (value === "INCOME" ? "aria-pressed:bg-emerald-700 aria-pressed:text-white" : "aria-pressed:bg-rose-700 aria-pressed:text-white")}>
+              {value === "INCOME" ? <ArrowDownLeft size={17}/> : <ArrowUpRight size={17}/>}{labels[value]}
+            </button>)}
+          </div>
+          <label>مبلغ {labels[type]}
+            <MoneyInput id="transaction-amount" required unit="ریال" value={amount} onChange={setAmount} placeholder="۰" className="min-h-14 text-xl font-bold"/>
+          </label>
+          <div className="grid gap-3 min-[400px]:grid-cols-2">
+            <label>سال مالی<Select disabled={!!initial} value={year.id} onChange={e => { setYearId(e.target.value); setDate(""); }}>
+              {years.map(y => <option key={y.id} value={y.id}>{y.name}</option>)}
+            </Select></label>
+            <div className="grid gap-2"><label htmlFor="transaction-date">تاریخ</label>
+              <PersianDatePicker id="transaction-date" min={year.startDate} max={year.endDate} value={date} disabled={pending}
+                onChange={v => { setDirty(true); setDate(v); }}/>
+            </div>
+          </div>
+          <label>شرح<Input name="description" required maxLength={500} defaultValue={initial?.description}
+            placeholder={income ? "مثلاً درآمد خدمات طراحی" : "مثلاً هزینه حمل کالا"}/></label>
+          <label>حساب {labels[type]}<Select required name="category" value={category} onChange={e => setCategory(e.target.value)}>
+            <option value="">انتخاب حساب {labels[type]}</option>
+            {initial && category && !categories.some(a => a.id === category) && <option disabled value={category}>{initial.categoryAccount.name} (غیرفعال)</option>}
+            {categories.map(a => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+          </Select></label>
+          <label>حساب تسویه<Select required name="settlement" defaultValue={initial?.settlementAccountId ?? ""}>
+            <option value="">انتخاب صندوق یا بانک</option>
+            {initial && !settlements.some(a => a.id === initial.settlementAccountId) && <option value={initial.settlementAccountId} disabled>{initial.settlementAccount.name} (غیرقابل انتخاب)</option>}
+            {settlements.map(a => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+          </Select></label>
+          <label>روش {income ? "دریافت" : "پرداخت"}<Select name="method" defaultValue={initial?.paymentMethod ?? "CASH"}>
+            {Object.entries(methods).map(([id,name]) => <option key={id} value={id}>{name}</option>)}
+          </Select></label>
+          {(!categories.length || !settlements.length) && <p className="rounded-xl bg-amber-50 p-3 leading-7 text-amber-950">
+            در <Link href="/dashboard/accounts" className="font-bold underline">کدینگ حساب‌ها</Link>، حساب فعال و بدون زیرحساب برای
+            {" "}{[!categories.length && labels[type], !settlements.length && "تسویه (دارایی بدون اتصال به شخص)"].filter(Boolean).join(" و ")} تعریف کنید.
+          </p>}
+          {error && <p role="alert" className="text-red-700">{error}</p>}
+          <div className="flex flex-wrap gap-2 border-t border-slate-200 pt-4">
+            <Button className="grow" type="submit" disabled={!categories.length || !settlements.length} loading={pending}>
+              <Save size={17}/>{initial ? "ذخیره تغییرات" : "ذخیره پیش‌نویس"}
+            </Button>
+            <Button variant="outline" onClick={close}>انصراف</Button>
+          </div>
+        </fieldset>
+      </form>}
+  </Drawer>;
 }

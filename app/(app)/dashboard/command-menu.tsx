@@ -15,6 +15,8 @@ const actions = [
   { title: "فاکتور خرید جدید", href: "/dashboard/purchase-invoices", action: "create", icon: FilePlus2 },
   { title: "مشتری جدید", href: "/dashboard/parties", action: "create", icon: UserRound },
   { title: "کالا یا خدمت جدید", href: "/dashboard/products", action: "create", icon: Package },
+  { title: "دریافت از مشتری", href: "/dashboard/receipts", action: "create", icon: ArrowDownLeft },
+  { title: "پرداخت به تأمین‌کننده", href: "/dashboard/supplier-payments", action: "create", icon: ArrowUpRight },
   { title: "ثبت درآمد", href: "/dashboard/transactions", action: "INCOME", icon: ArrowDownLeft },
   { title: "ثبت هزینه", href: "/dashboard/transactions", action: "EXPENSE", icon: ArrowUpRight },
 ] as const;

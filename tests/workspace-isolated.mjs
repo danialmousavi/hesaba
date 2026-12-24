@@ -137,12 +137,6 @@ async function testWorkflow(chromePath, base) {
     await post("/api/parties/" + customer.id + "/accounts", { purpose: "RECEIVABLE", accountId: receivable.id }, "PUT");
     await post("/api/ledger-accounts", { name: "درآمد فروش کالا", code: "4001", type: "REVENUE" });
     await post("/api/ledger-accounts", { name: "مالیات فروش", code: "2101", type: "LIABILITY" });
-    await quick("ثبت هزینه");
-    await until("document.querySelector('form select')?.value === 'EXPENSE'", "expense");
-    await quick("ثبت درآمد");
-    await until("document.querySelector('form select')?.value === 'INCOME'", "income");
-    await quick("فاکتور فروش");
-    await until("document.activeElement.id === 'invoice-form-heading'", "invoice focus");
     const choose = selector => evaluate(`(() => {
       const field = document.querySelector('${selector}');
       field.selectedIndex = 1;
@@ -153,6 +147,69 @@ async function testWorkflow(chromePath, base) {
       await until("!!" + button(text), text);
       await evaluate(button(text) + ".click()");
     }
+    await post("/api/ledger-accounts", { name: "صندوق فروشگاه", code: "1001", type: "ASSET" });
+    await post("/api/ledger-accounts", { name: "هزینه حمل", code: "6101", type: "EXPENSE" });
+    const txRows = "document.querySelectorAll('[data-transaction-id]')";
+    const txList = (suffix = "") => evaluate("fetch('/api/transactions" + suffix + "').then(r=>r.json())");
+    async function addOperation(action, text, amount) {
+      await quick(action === "INCOME" ? "ثبت درآمد" : "ثبت هزینه");
+      await until("!!document.querySelector('[data-operation=" + action + "][aria-pressed=true]')","quick " + action);
+      await input("#transaction-amount",amount);
+      await click("#transaction-date");
+      await until("!!document.querySelector('.rmdp-today span')", "transaction calendar");
+      await click(".rmdp-today span");
+      await input('[role="dialog"] input[name="description"]',text);
+      await choose('select[name="category"]');
+      await choose('select[name="settlement"]');
+      await press("ذخیره پیش‌نویس");
+      await until("!document.querySelector('[role=dialog]') && document.body.innerText.includes('" + text + "')", "save " + action);
+    }
+    await addOperation("EXPENSE","حمل سفارش","۱۲۳۴۵");
+    const [old] = (await txList()).transactions;
+    await click('button[aria-label="ویرایش پیش‌نویس"]');
+    await until("document.querySelector('#transaction-amount')?.value === '۱۲٬۳۴۵'", "amount edit");
+    await evaluate("document.querySelector('#transaction-amount').select()");
+    await call("Input.insertText", {text:"۱۰۰۰۰"});
+    await press("ذخیره تغییرات");
+    await until(txRows + "[0]?.innerText.includes('۱۰٬۰۰۰')", "edit expense");
+    assert.equal(await evaluate(`fetch('/api/transactions/${old.id}/post',{method:'POST',headers:{'x-expected-updated-at':'${old.updatedAt}'}}).then(r=>r.status)`),409);
+    const stale = {type:old.type,date:old.date.slice(0,10),amount:old.amount,description:old.description,
+      paymentMethod:old.paymentMethod,categoryAccountId:old.categoryAccountId,settlementAccountId:old.settlementAccountId};
+    for (const method of ["PATCH","DELETE"]) {
+      const options = {method,headers:{"x-expected-updated-at":old.updatedAt,"content-type":"application/json"},
+        ...(method === "PATCH" ? {body:JSON.stringify(stale)} : {})};
+      assert.equal(await evaluate(`fetch('/api/transactions/${old.id}',${JSON.stringify(options)}).then(r=>r.status)`),409);
+    }
+    await addOperation("INCOME","درآمد نمونه","۳۵۰۰۰");
+    await until(txRows + ".length === 2", "both drafts");
+    assert.deepEqual((await txList("?pageSize=1")).totals,{ INCOME:"35000", EXPENSE:"10000" });
+    assert.equal((await txList("/posted")).total,0);
+    await snapshot("transactions");
+    await size(375);
+    await input("#transaction-search","حمل");
+    await until(txRows + ".length === 1 && " + txRows + "[0]?.innerText.includes('حمل سفارش')", "filter expense");
+    assert.ok(await evaluate("document.body.scrollWidth <= innerWidth"));
+    await press("پیش‌نمایش و ثبت نهایی");
+    await until("!!document.querySelector('[role=dialog] dl')","expense preview");
+    assert.ok(await evaluate("document.querySelector('[role=dialog] dt').textContent.includes('هزینه حمل')"));
+    await snapshot("tx-review");
+    await press("تأیید و ثبت نهایی");
+    await until(txRows + "[0]?.innerText.includes('مشاهده سند شماره')", "posted expense");
+    await press("پیش‌نویس");
+    await until(txRows + "[0]?.innerText.includes('درآمد نمونه')","income draft");
+    await press("پیش‌نمایش و ثبت نهایی");
+    await until("document.querySelector('[role=dialog] dt')?.textContent.includes('صندوق فروشگاه')","income debit");
+    await press("تأیید و ثبت نهایی");
+    await until(txRows + ".length === 2 && document.body.innerText.includes('۲۵٬۰۰۰')","net posted");
+    await snapshot("tx-mobile");
+    await size(1366);
+    await addOperation("EXPENSE","حذف آزمایشی","۸۰۰");
+    await click('button[aria-label="حذف پیش‌نویس"]');
+    await press("تأیید حذف");
+    await until("!document.querySelector('[role=dialog]') && document.body.innerText.includes('تراکنشی پیدا نشد')","delete draft");
+    console.log("Income and expense checks passed");
+    await quick("فاکتور فروش");
+    await until("document.activeElement.id === 'invoice-form-heading'", "invoice focus");
     async function fillInvoice(price) {
       await choose("#invoice-party");
       await click("#invoice-date");
@@ -329,6 +386,71 @@ async function testWorkflow(chromePath, base) {
     assert.ok(issued.journalEntry.id);
     assert.equal(await attemptPost(account.id), 409);
     console.log("Sales edit and purchase posting passed");
+    async function startSettlement(action, id) {
+      await size(1366);
+      await quick(action);
+      await until("!!document.querySelector('#settlement-party')","settlement form");
+      await evaluate(`(() => {
+        const party = document.querySelector('#settlement-party');
+        party.value = '${id}';
+        party.dispatchEvent(new Event('change',{bubbles:true}));
+      })()`);
+      await choose("#settlement-account");
+      await click("#settlement-date");
+      await until("!!document.querySelector('.rmdp-today span')","payment date");
+      await click(".rmdp-today span");
+    }
+    await startSettlement("دریافت از مشتری",customer.id);
+    await press("کل مانده");
+    await until("document.body.innerText.includes('۱٬۰۴۵')","full invoice");
+    await snapshot("receipt");
+    await press("پیش‌نمایش دریافت");
+    await until("document.body.innerText.includes('بستانکار · دریافتنی')","receipt preview");
+    await press("تأیید و ثبت دریافت");
+    await until("document.body.innerText.includes('دریافت ثبت شد')","receipt");
+    const received = await evaluate("fetch('/api/receipts?search=سارا&method=CASH').then(r=>r.json())");
+    assert.equal(received.sum,"1045");
+    assert.equal(received.receipts[0].allocations[0].amount,"1045");
+    await startSettlement("پرداخت به تأمین‌کننده",party.id);
+    await input("#settlement-amount","۸۰۰");
+    await size(375);
+    await press("پیش‌نمایش پرداخت");
+    await until("document.body.innerText.includes('بدهکار · پرداختنی')","payment preview");
+    await snapshot("payment");
+    // Lose the response only after the isolated server has committed the payment.
+    await evaluate(`(() => {
+      const original = window.fetch;
+      window.fetch = async (url,options) => {
+        const response = await original(url,options);
+        if (String(url).endsWith('/api/supplier-payments') && options?.method === 'POST' && response.ok) {
+          window.fetch = original;
+          throw Error('Simulated network interruption');
+        }
+        return response;
+      };
+    })()`);
+    await press("تأیید و ثبت پرداخت");
+    await until("!!" + button("بررسی دوباره همین درخواست"),"uncertain payment");
+    await call("Page.reload");
+    await new Promise(resolve => setTimeout(resolve,750));
+    await press("بررسی دوباره همین درخواست");
+    await until("document.body.innerText.includes('پرداخت ثبت شد')","payment");
+    await press("تخصیص به خرید");
+    await until("document.querySelector('[role=dialog] select')?.options.length === 2","purchase choices");
+    await choose("[role=dialog] select");
+    await until("!!document.querySelector('#purchase-share')","allocation");
+    await input("#purchase-share","۷۰۰");
+    assert.ok(await evaluate(button("تأیید تخصیص") + ".disabled"));
+    await press("حداکثر ۶۶۰ ریال");
+    await snapshot("share");
+    await press("تأیید تخصیص");
+    await until("document.querySelector('[data-settlement]')?.innerText.includes('۱۴۰ ریال')","remaining payment");
+    assert.ok(await evaluate("document.body.scrollWidth <= innerWidth"));
+    const paid = await evaluate("fetch('/api/supplier-payments').then(r=>r.json())");
+    assert.equal(paid.total,1);
+    assert.equal(paid.sum,"800");
+    assert.equal(paid.payments[0].purchases[0].amount,"660");
+    console.log("Receipts, supplier payments and purchase allocations passed");
   } finally {
     socket?.close();
     if (chrome.exitCode === null) { chrome.kill(); await new Promise((resolve) => { chrome.once("exit", resolve); setTimeout(resolve, 3000); }); }

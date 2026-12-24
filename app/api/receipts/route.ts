@@ -16,7 +16,7 @@ const schema = z.strictObject({
   allocations: z.array(z.strictObject({ invoiceId: z.string().cuid(), amount: positiveAmount })).min(1).max(100),
 }).refine((value) => new Set(value.allocations.map((item) => item.invoiceId)).size === value.allocations.length);
 
-const querySchema = z.strictObject({ page: z.coerce.number().int().min(1).max(10000).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(25) });
+const querySchema = z.strictObject({ search: z.string().trim().max(150).default(""), method: z.enum(["CASH","BANK_TRANSFER","OTHER"]).optional(), page: z.coerce.number().int().min(1).max(10000).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(25) });
 
 export async function GET(request: Request) {
   const member = await organizationContext(request).catch((error: unknown) => error instanceof Error ? error : new Error("Organization resolution failed"));
@@ -24,16 +24,18 @@ export async function GET(request: Request) {
   const query = querySchema.safeParse(Object.fromEntries(new URL(request.url).searchParams.entries()));
   if (!query.success) return Response.json({ error: "پارامترهای فهرست معتبر نیستند." }, { status: 400 });
   try {
-    const { page, pageSize } = query.data;
-    const where = { organizationId: member.organizationId, type: "RECEIPT" as const, status: "POSTED" as const };
-    const [receipts, total] = await prisma.$transaction(async (tx) => {
+    const { page, pageSize, search, method } = query.data;
+    const where: Prisma.PaymentWhereInput = { organizationId: member.organizationId, method,
+      ...(search ? { OR: [{ party: { name: { contains: search, mode: "insensitive" } } }, { description: { contains: search, mode: "insensitive" } }] } : {}),
+      type: "RECEIPT" as const, status: "POSTED" as const };
+    const [receipts, summary] = await prisma.$transaction(async (tx) => {
       await guardOrganizationRead(tx, member);
       return Promise.all([
         tx.payment.findMany({ where, select: receiptFields, orderBy: [{ date: "desc" }, { createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * pageSize, take: pageSize }),
-        tx.payment.count({ where }),
+        tx.payment.aggregate({ where, _count: true, _sum: { amount: true } }),
       ]);
     }, { isolationLevel: "RepeatableRead" });
-    return Response.json({ receipts: receipts.map(serializeReceipt), total, page, pageSize }, { headers: { "Cache-Control": "no-store" } });
+    return Response.json({ receipts: receipts.map(serializeReceipt), total: summary._count, sum: summary._sum.amount?.toFixed(0) ?? "0", page, pageSize }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const contextError = organizationContextError(error);
     if (contextError) return contextError;

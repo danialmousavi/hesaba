@@ -23,9 +23,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (!initial) return { status: 404, error: "پیش‌نویس پیدا نشد." } as const;
       await tx.$queryRaw`SELECT id FROM "FiscalYear" WHERE id = ${initial.fiscalYearId} AND "organizationId" = ${member.organizationId} FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM "FinancialTransaction" WHERE id = ${id.data} AND "organizationId" = ${member.organizationId} FOR UPDATE`;
-      const record = await tx.financialTransaction.findFirst({ where: { id: id.data, organizationId: member.organizationId }, select: { status: true, fiscalYear: { select: { status: true, startDate: true, endDate: true } } } });
+      const record = await tx.financialTransaction.findFirst({ where: { id: id.data, organizationId: member.organizationId }, select: { status: true, updatedAt: true, fiscalYear: { select: { status: true, startDate: true, endDate: true } } } });
       if (!record) return { status: 404, error: "پیش‌نویس پیدا نشد." } as const;
       if (record.status !== "DRAFT") return { status: 409, error: "رویداد ثبت‌شده قابل ویرایش نیست." } as const;
+      const expected = request.headers.get("x-expected-updated-at");
+      if (expected && expected !== record.updatedAt.toISOString()) {
+        return { status: 409, error: "پیش‌نویس تغییر کرده است. نسخه جدید را در فهرست بررسی کنید." } as const;
+      }
       if (record.fiscalYear.status !== "OPEN") return { status: 409, error: "ویرایش پیش‌نویس در سال مالی بسته مجاز نیست." } as const;
       if (date < record.fiscalYear.startDate || date > record.fiscalYear.endDate) return { status: 400, error: "تاریخ باید در محدوده سال مالی باشد." } as const;
       const ids = await lockFinancialAccounts(tx, member.organizationId, parsed.data.type, parsed.data.categoryAccountId, parsed.data.settlementAccountId);
@@ -58,9 +62,13 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
       if (!initial) return { status: 404, error: "پیش‌نویس پیدا نشد." } as const;
       await tx.$queryRaw`SELECT id FROM "FiscalYear" WHERE id = ${initial.fiscalYearId} AND "organizationId" = ${member.organizationId} FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM "FinancialTransaction" WHERE id = ${id.data} AND "organizationId" = ${member.organizationId} FOR UPDATE`;
-      const record = await tx.financialTransaction.findFirst({ where: { id: id.data, organizationId: member.organizationId }, select: { status: true, fiscalYear: { select: { status: true } } } });
+      const record = await tx.financialTransaction.findFirst({ where: { id: id.data, organizationId: member.organizationId }, select: { status: true, updatedAt: true, fiscalYear: { select: { status: true } } } });
       if (!record) return { status: 404, error: "پیش‌نویس پیدا نشد." } as const;
       if (record.status !== "DRAFT") return { status: 409, error: "رویداد ثبت‌شده قابل حذف نیست." } as const;
+      const expected = request.headers.get("x-expected-updated-at");
+      if (expected && expected !== record.updatedAt.toISOString()) {
+        return { status: 409, error: "پیش‌نویس تغییر کرده است. نسخه جدید را در فهرست بررسی کنید." } as const;
+      }
       if (record.fiscalYear.status !== "OPEN") return { status: 409, error: "حذف پیش‌نویس در سال مالی بسته مجاز نیست." } as const;
       await tx.financialTransaction.delete({ where: { id: id.data } });
       return { status: 200 } as const;

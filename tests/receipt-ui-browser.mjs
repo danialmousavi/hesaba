@@ -45,6 +45,8 @@ export async function testReceiptBrowser({ chromePath, base, cookie, ownerId, or
     for (const part of cookie.split("; ")) { const at = part.indexOf("="); if (at > 0) await call("Network.setCookie", { url: base, name: part.slice(0, at), value: part.slice(at + 1) }); }
     await call("Page.enable");
     await call("Page.navigate", { url: `${base}/dashboard/receipts` });
+    await until("!!document.querySelector('#new-settlement')","New settlement button");
+    await evaluate("document.querySelector('#new-settlement').click()");
     await until(`document.querySelectorAll('select').length >= 3 && !document.body.innerText.includes('در حال آماده‌سازی فرم')`, "Receipt form did not load");
     await evaluate(`(() => { const el = document.querySelectorAll('select')[0]; el.value = ${JSON.stringify(customerId)}; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await until(`Array.from(document.querySelectorAll('li')).some(x => x.innerText.includes('فاکتور شماره ۲'))`, "Customer invoices did not load");
@@ -68,6 +70,8 @@ export async function testReceiptBrowser({ chromePath, base, cookie, ownerId, or
     await until(`!!document.body && document.body.innerText.includes('درخواست با نتیجه نامشخص')`, "Recovery state did not survive reload");
     assert.ok(await evaluate(`document.body.innerText.includes('بررسی دوباره همین درخواست')`));
     await call("Page.navigate", { url: `${base}/dashboard/supplier-payments` });
+    await until("!!document.querySelector('#new-settlement')","New settlement button");
+    await evaluate("document.querySelector('#new-settlement').click()");
     await until(`!!document.body && document.querySelectorAll('select').length >= 3 && !document.body.innerText.includes('در حال آماده‌سازی فرم')`, "Supplier payment form did not load");
     await evaluate(`(() => { const supplier = document.querySelectorAll('select')[0]; supplier.value = ${JSON.stringify(supplierId)}; supplier.dispatchEvent(new Event('change', { bubbles: true })); const account = document.querySelectorAll('select')[1]; account.value = ${JSON.stringify(cashId)}; account.dispatchEvent(new Event('change', { bubbles: true })); const amount = document.querySelector('input[inputmode="numeric"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(amount, '40'); amount.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     const paymentPosition = await evaluate(`(() => { const el = document.querySelector('input[placeholder="انتخاب تاریخ شمسی"]'); el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);

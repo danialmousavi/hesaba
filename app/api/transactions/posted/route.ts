@@ -1,3 +1,4 @@
+import { transactionTotals } from "@/lib/transaction-totals";
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { guardOrganizationRead, organizationContext, organizationContextError } from "@/lib/organization-context";
@@ -25,11 +26,8 @@ export async function GET(request: Request) {
       await guardOrganizationRead(tx, member);
       if (fiscalYearId && !await tx.fiscalYear.findFirst({ where: { id: fiscalYearId, organizationId: member.organizationId }, select: { id: true } })) return null;
       const where: Prisma.FinancialTransactionWhereInput = { organizationId: member.organizationId, status: "POSTED", ...(fiscalYearId ? { fiscalYearId } : {}), ...(type === "all" ? {} : { type: type === "income" ? "INCOME" : "EXPENSE" }), ...(search ? { description: { contains: search, mode: "insensitive" } } : {}) };
-      const [transactions, total] = await Promise.all([
-        tx.financialTransaction.findMany({ where, orderBy: [{ date: "desc" }, { createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * pageSize, take: pageSize, select: { id: true, fiscalYearId: true, type: true, status: true, date: true, amount: true, description: true, paymentMethod: true, fiscalYear: { select: { name: true, status: true } }, categoryAccount: { select: { code: true, name: true } }, settlementAccount: { select: { code: true, name: true } }, journalEntry: { select: { id: true, number: true, status: true } } } }),
-        tx.financialTransaction.count({ where }),
-      ]);
-      return { transactions, total, page, pageSize };
+      const transactions = await tx.financialTransaction.findMany({ where, orderBy: [{ date: "desc" }, { createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * pageSize, take: pageSize, select: { id: true, fiscalYearId: true, type: true, status: true, date: true, amount: true, description: true, paymentMethod: true, fiscalYear: { select: { name: true, status: true } }, categoryAccount: { select: { code: true, name: true } }, settlementAccount: { select: { code: true, name: true } }, journalEntry: { select: { id: true, number: true, status: true } } } });
+      return { transactions, ...await transactionTotals(tx, where), page, pageSize };
     }, { isolationLevel: "RepeatableRead" });
     if (!result) return Response.json({ error: "سال مالی پیدا نشد." }, { status: 404 });
     return Response.json(result, { headers: { "Cache-Control": "no-store" } });
