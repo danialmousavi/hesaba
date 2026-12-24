@@ -1,5 +1,45 @@
 @import "tailwindcss";
 
+@theme {
+  --color-brand: #059669;
+  --color-ai: #7c3aed;
+  --color-canvas: #f8fafc;
+  --color-surface: #fff;
+  --color-ink: #0f172a;
+  --color-muted: #64748b;
+  --color-danger: #ef4444;
+  --color-warning: #f59e0b;
+}
+
+@layer components {
+  .hs-panel {
+    @apply rounded-2xl border border-slate-200 bg-surface p-4 shadow-sm sm:p-5;
+  }
+  .hs-button, .hs-field {
+    @apply min-h-11 rounded-xl px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60 motion-safe:transition-colors;
+  }
+  .hs-button:focus-visible, .hs-field:focus-visible, .hs-trigger:focus-visible {
+    @apply outline-2 outline-offset-2 outline-emerald-700;
+  }
+  .hs-button {
+    @apply inline-flex cursor-pointer items-center justify-center gap-2 px-4 font-semibold;
+  }
+  .hs-button[data-variant="primary"] { @apply bg-emerald-700 text-white enabled:hover:bg-emerald-800; }
+  .hs-button[data-variant="outline"] { @apply border border-slate-300 bg-surface text-slate-700 enabled:hover:bg-canvas; }
+  .hs-button[data-variant="ghost"] { @apply text-slate-700 enabled:hover:bg-slate-100; }
+  .hs-button[data-variant="ai"] { @apply bg-ai text-white enabled:hover:bg-violet-800; }
+  .hs-button[data-variant="danger"] { @apply bg-red-700 text-white enabled:hover:bg-red-800; }
+  .hs-field {
+    @apply block w-full min-w-0 border border-slate-300 bg-surface text-ink placeholder:text-muted focus:border-brand;
+  }
+  .hs-field[aria-invalid="true"] { @apply border-danger outline-red-700; }
+  .hs-tone[data-tone="neutral"] { @apply bg-slate-100 text-slate-700; }
+  .hs-tone[data-tone="success"] { @apply bg-emerald-50 text-emerald-800; }
+  .hs-tone[data-tone="warning"] { @apply bg-amber-50 text-amber-900; }
+  .hs-tone[data-tone="danger"] { @apply bg-red-50 text-red-800; }
+  .hs-tone[data-tone="ai"] { @apply bg-violet-50 text-violet-800; }
+}
+
 :root {
   --background: #ffffff;
   --foreground: #171717;

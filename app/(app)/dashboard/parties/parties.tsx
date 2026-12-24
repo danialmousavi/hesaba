@@ -1,98 +1,89 @@
 "use client";
 
-import { organizationFetch as fetch } from "@/lib/organization-fetch";
+import { useState } from "react";
+import Link from "next/link";
+import { LayoutGrid, List, Search, Sparkles, UserRoundPlus, X } from "lucide-react";
+import { Button, Input, Select, Skeleton } from "@/components/ui/primitives";
+import { useDirectoryEditor } from "../directory";
+import { PartyFields, partyPayload, type Party } from "./party-controls";
+import { PartyGroups, PartyRows, NoParties } from "./party-list";
 
-import { useEffect, useState, type FormEvent } from "react";
-import { PartyControls } from "./party-controls";
-import { PartyAccounts } from "./party-accounts";
+export function Parties({ organization, canCreate, canManageAccounts }: {
+  organization: string; canCreate: boolean; canManageAccounts: boolean;
+}) {
+  const [cards, setCards] = useState(false);
+  const {
+    current, counts, data, reload, search, setSearch, filters, setFilters, filtered,
+    reset, show, panels, pagination,
+  } = useDirectoryEditor<Party>({
+    resource: "parties", organization, singular: "شخص", canWrite: canCreate,
+    payload: partyPayload, fields: party => <PartyFields party={party} />,
+  });
+  const create = () => show({ kind: "edit" });
+  return <section className="space-y-5">
+    <div className="flex items-center justify-between gap-3">
+      <div className="min-w-0">
+        <p className="mb-1 truncate text-xs font-medium text-emerald-800">{organization}</p>
+        <h1 className="font-modam text-xl font-bold sm:text-3xl">دفتر اشخاص</h1>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <Link href="/dashboard/assistant" aria-label="باز کردن دستیار هوشمند" title="دستیار هوشمند"
+          className="hs-button border border-violet-200 bg-violet-50 px-3 text-violet-800 hover:bg-violet-100">
+          <Sparkles size={18} /><span className="hidden sm:inline">دستیار هوشمند</span>
+        </Link>
+        {canCreate && <Button id="parties-create" className="px-3 shadow-sm sm:px-4" onClick={create}>
+          <UserRoundPlus size={18} />شخص جدید
+        </Button>}
+      </div>
+    </div>
 
-type Party = { id: string; name: string; isCustomer: boolean; isSupplier: boolean; isActive: boolean; phone: string | null; email: string | null; address: string | null };
-type Result = { parties: Party[]; total: number; page: number; pageSize: number };
-type Filters = { search: string; role: string; status: string; page: number };
-const initialFilters: Filters = { search: "", role: "all", status: "all", page: 1 };
-const input = "mt-2 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100";
-const button = "rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60";
+    <PartyGroups selected={filters.choice} counts={counts}
+      onSelect={choice => setFilters({ ...filters, choice, page: 1 })} />
 
-export function Parties({ canCreate, canManageAccounts }: { canCreate: boolean; canManageAccounts: boolean }) {
-  const [filters, setFilters] = useState<Filters>(initialFilters);
-  const [search, setSearch] = useState("");
-  const [role, setRole] = useState("all");
-  const [status, setStatus] = useState("all");
-  const [revision, setRevision] = useState(0);
-  const [result, setResult] = useState<{ key: string; data?: Result; error?: string } | null>(null);
-  const [pending, setPending] = useState(false);
-  const [formError, setFormError] = useState("");
-  const [success, setSuccess] = useState("");
-  const [updateMessage, setUpdateMessage] = useState("");
-  const query = new URLSearchParams({ search: filters.search, role: filters.role, status: filters.status, page: String(filters.page) }).toString();
-  const key = `${query}:${revision}`;
-
-  useEffect(() => {
-    const controller = new AbortController();
-    async function load() {
-      try {
-        const response = await fetch(`/api/parties?${query}`, { cache: "no-store", signal: controller.signal });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "دریافت فهرست انجام نشد.");
-        if (!controller.signal.aborted) setResult({ key, data });
-      } catch (error) {
-        if (!controller.signal.aborted) setResult({ key, error: error instanceof Error ? error.message : "ارتباط با سرور برقرار نشد." });
-      }
-    }
-    void load();
-    return () => controller.abort();
-  }, [query, key]);
-
-  async function create(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    const isCustomer = data.has("isCustomer"), isSupplier = data.has("isSupplier");
-    setFormError(""); setSuccess("");
-    if (!isCustomer && !isSupplier) { setFormError("حداقل یک نقش برای شخص انتخاب کنید."); return; }
-    setPending(true);
-    try {
-      const response = await fetch("/api/parties", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: data.get("name"), isCustomer, isSupplier, phone: data.get("phone"), email: data.get("email"), address: data.get("address") }) });
-      const body = await response.json();
-      if (!response.ok) { setFormError(body.error || "ثبت شخص انجام نشد."); return; }
-      form.reset(); setSuccess(`«${body.party.name}» با موفقیت ثبت شد.`);
-      setSearch(""); setRole("all"); setStatus("all"); setFilters(initialFilters); setRevision((value) => value + 1);
-    } catch { setFormError("ارتباط با سرور برقرار نشد. دوباره تلاش کنید."); }
-    finally { setPending(false); }
-  }
-
-  const current = result?.key === key ? result : null;
-  return <div className="mt-8 grid items-start gap-6 xl:grid-cols-[minmax(320px,400px)_minmax(0,1fr)]">
-    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-      <h2 className="font-modam text-xl font-bold">ثبت شخص جدید</h2>
-      {!canCreate ? <p className="mt-4 text-sm leading-7 text-slate-600">نقش مشاهده‌گر امکان ثبت شخص را ندارد.</p> : <form onSubmit={create} className="mt-5 space-y-4">
-        <label className="block text-sm font-medium">نام شخص <span className="text-red-700">*</span><input name="name" required maxLength={150} className={input} /></label>
-        <fieldset><legend className="text-sm font-medium">نقش شخص <span className="text-red-700">*</span></legend><div className="mt-3 flex flex-wrap gap-5 text-sm"><label className="flex items-center gap-2"><input type="checkbox" name="isCustomer" defaultChecked className="accent-emerald-700" />مشتری</label><label className="flex items-center gap-2"><input type="checkbox" name="isSupplier" className="accent-emerald-700" />تأمین‌کننده</label></div></fieldset>
-        <label className="block text-sm font-medium">شماره تماس <span className="font-normal text-slate-500">(اختیاری)</span><input name="phone" type="tel" maxLength={40} dir="ltr" className={input} /></label>
-        <label className="block text-sm font-medium">ایمیل <span className="font-normal text-slate-500">(اختیاری)</span><input name="email" type="email" dir="ltr" className={input} /></label>
-        <label className="block text-sm font-medium">آدرس <span className="font-normal text-slate-500">(اختیاری)</span><textarea name="address" rows={3} maxLength={1000} className={input} /></label>
-        {formError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{formError}</p>}
-        {success && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{success}</p>}
-        <button disabled={pending} className={button}>{pending ? "در حال ثبت…" : "ثبت شخص"}</button>
-      </form>}
+    <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="flex flex-wrap items-center gap-3 p-4 sm:p-5">
+        <h2 className="flex items-center gap-2 font-modam text-lg font-bold">
+          فهرست اشخاص
+          {data && <span className="rounded-lg bg-slate-100 px-2 py-1 text-xs text-slate-600">{data.total.toLocaleString("fa-IR")}</span>}
+        </h2>
+        <div className="ms-auto flex gap-1 rounded-xl bg-slate-100 p-1 md:order-last md:ms-0">
+          {[List, LayoutGrid].map((Icon, index) => {
+            const label = index ? "نمای کارتی" : "نمای فهرست";
+            return <button key={label} type="button" title={label} aria-label={label} aria-pressed={cards === !!index}
+              onClick={() => setCards(!!index)}
+              className="cursor-pointer rounded-lg p-2 text-muted aria-pressed:bg-white aria-pressed:text-emerald-800 aria-pressed:shadow-sm">
+              <Icon size={18} />
+            </button>;
+          })}
+        </div>
+        <div className="flex w-full flex-wrap gap-2 md:ms-auto md:w-auto md:flex-1 md:justify-end">
+          <div className="relative min-w-36 flex-1 md:max-w-72">
+            <Search size={17} className="absolute top-3.5 right-3 text-muted" />
+            <Input id="parties-search" aria-label="جست‌وجو در اشخاص" className="bg-canvas px-9"
+              value={search} onChange={event => setSearch(event.target.value)} maxLength={150} placeholder="نام، تلفن یا ایمیل" />
+            {search && <button aria-label="پاک کردن جست‌وجو" className="absolute top-1 left-0 cursor-pointer p-2" onClick={() => setSearch("")}><X size={17} /></button>}
+          </div>
+          <Select aria-label="وضعیت" className="w-auto max-w-full bg-canvas text-xs sm:text-sm" value={filters.status}
+            onChange={event => setFilters({ ...filters, status: event.target.value, page: 1 })}>
+            <option value="all">همه وضعیت‌ها</option><option value="active">فعال</option><option value="inactive">غیرفعال</option>
+          </Select>
+        </div>
+      </div>
+      {filtered && <div className="flex items-center justify-between px-5 pb-3 text-xs text-slate-600">
+        <span role="status">{data && data.total.toLocaleString("fa-IR") + " نتیجه"}</span>
+        <button type="button" className="cursor-pointer font-semibold text-emerald-800" onClick={() => reset()}>پاک کردن فیلترها</button>
+      </div>}
+      {!current && <div role="status" className="space-y-3 p-5"><span className="sr-only">در حال دریافت فهرست…</span>
+        {[1,2,3].map(key => <Skeleton className="h-16" key={key} />)}</div>}
+      {current?.error && <div role="alert" className="p-5 text-sm text-red-700">{current.error}
+        <Button variant="ghost" onClick={reload}>تلاش دوباره</Button></div>}
+      {data && (data.rows.length ?
+        <PartyRows rows={data.rows} cards={cards} canManage={canManageAccounts}
+          edit={canCreate ? item => show({ kind: "edit", item }) : undefined}
+          toggle={canCreate ? item => show({ kind: "status", item }) : undefined} /> :
+        <NoParties filtered={filtered} create={canCreate ? create : undefined} />)}
+      {data && (data.total > data.pageSize || data.page > 1) && <div className="border-t border-slate-100 p-4">{pagination}</div>}
     </section>
-    <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-      <h2 className="font-modam text-xl font-bold">فهرست اشخاص</h2>
-      <form onSubmit={(event) => { event.preventDefault(); setFilters({ search: search.trim(), role, status, page: 1 }); }} className="mt-5 grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <label className="block text-sm font-medium sm:col-span-2 xl:col-span-1">جست‌وجو<input value={search} onChange={(event) => setSearch(event.target.value)} maxLength={150} placeholder="نام، تلفن یا ایمیل" className={input} /></label>
-        <label className="block text-sm font-medium">نقش<select value={role} onChange={(event) => setRole(event.target.value)} className={input}><option value="all">همه نقش‌ها</option><option value="customer">مشتری</option><option value="supplier">تأمین‌کننده</option></select></label>
-        <label className="block text-sm font-medium">وضعیت<select value={status} onChange={(event) => setStatus(event.target.value)} className={input}><option value="all">همه وضعیت‌ها</option><option value="active">فعال</option><option value="inactive">غیرفعال</option></select></label>
-        <button className={button}>جست‌وجو</button>
-      </form>
-      {updateMessage && <p role="status" className="mt-5 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{updateMessage}</p>}
-      {!current ? <p role="status" className="mt-6 text-sm text-slate-600">در حال دریافت فهرست…</p> : current.error ? <p role="alert" className="mt-6 rounded-lg bg-red-50 p-4 text-sm text-red-700">{current.error} <button type="button" onClick={() => setRevision((value) => value + 1)} className="font-semibold underline underline-offset-4">تلاش دوباره</button></p> : current.data && <PartyList data={current.data} canEdit={canCreate} canManageAccounts={canManageAccounts} onUpdated={(name) => { setUpdateMessage(`تغییرات «${name}» ذخیره شد. فهرست بر اساس فیلترهای فعلی نمایش داده می‌شود.`); setFilters((value) => ({ ...value, page: 1 })); setRevision((value) => value + 1); }} onPage={(page) => setFilters((value) => ({ ...value, page }))} />}
-    </section>
-  </div>;
-}
-
-function PartyList({ data, onPage, canEdit, canManageAccounts, onUpdated }: { data: Result; onPage: (page: number) => void; canEdit: boolean; canManageAccounts: boolean; onUpdated: (name: string) => void }) {
-  return <div className="mt-6"><p className="text-sm text-slate-500">{data.total.toLocaleString("fa-IR")} شخص</p>
-    {data.parties.length === 0 ? <p className="mt-4 rounded-xl bg-slate-50 p-5 text-sm text-slate-600">شخصی با این مشخصات پیدا نشد.</p> : <ul className="mt-4 space-y-3">{data.parties.map((party) => <li key={party.id} className="rounded-xl border border-slate-200 p-4"><div className="flex flex-wrap items-start justify-between gap-2"><h3 className="font-semibold text-slate-900">{party.name}</h3><span className={party.isActive ? "rounded-full bg-emerald-50 px-2.5 py-1 text-xs text-emerald-800" : "rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-600"}>{party.isActive ? "فعال" : "غیرفعال"}</span></div><p className="mt-2 text-sm text-slate-600">{[party.isCustomer && "مشتری", party.isSupplier && "تأمین‌کننده"].filter(Boolean).join(" · ")}</p><div className="mt-3 space-y-1 break-words text-sm text-slate-500">{party.phone && <p>تلفن: <span dir="ltr" className="inline-block">{party.phone}</span></p>}{party.email && <p>ایمیل: <span dir="ltr" className="inline-block">{party.email}</span></p>}{party.address && <p>آدرس: {party.address}</p>}</div>{canEdit && <PartyControls party={party} onUpdated={onUpdated} />}<PartyAccounts party={party} canManage={canManageAccounts} /></li>)}</ul>}
-    <div className="mt-5 flex flex-wrap items-center justify-between gap-3"><button type="button" onClick={() => onPage(data.page - 1)} disabled={data.page <= 1} className="rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:opacity-40">صفحه قبل</button><span className="text-sm text-slate-600">صفحه {data.page.toLocaleString("fa-IR")} از {Math.max(1, Math.ceil(data.total / data.pageSize)).toLocaleString("fa-IR")}</span><button type="button" onClick={() => onPage(data.page + 1)} disabled={data.page * data.pageSize >= data.total} className="rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:opacity-40">صفحه بعد</button></div>
-  </div>;
+    {panels}
+  </section>;
 }

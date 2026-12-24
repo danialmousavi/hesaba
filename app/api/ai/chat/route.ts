@@ -30,6 +30,9 @@ export async function POST(request: Request) {
   if (!input.success) return Response.json({ error: "پیام دستیار معتبر نیست." }, { ...options, status: 400 });
   const message = input.data.message;
   const navigation = assistantNavigation(message);
+  if (navigation?.href === "/dashboard/purchase-invoices") {
+    return Response.json({ kind: "message", content: "برای خرید، تأمین‌کننده و اقلام را در صفحه خرید انتخاب کنید. ثبت نهایی بدهی پس از بازبینی جداگانه انجام می‌شود.", navigation: { title: navigation.title, href: navigation.href, description: navigation.description } }, options);
+  }
   if (greeting.test(message)) return Response.json({ kind: "message", content: "سلام! من دستیار حسابا هستم. می‌توانم درباره همه بخش‌های برنامه راهنمایی کنم، گزارش‌های مالی را بررسی کنم یا با درخواست صریح شما پیش‌نویس آماده کنم. چه کاری دارید؟" }, options);
   if (!guideQuestion.test(message) && (blankPartyCreateRequest.test(message) || blankProductCreateRequest.test(message))) {
     if (context.role === "VIEWER") return Response.json({ kind: "message", content: "با نقش مشاهده‌گر امکان ثبت اطلاعات ندارید." }, options);

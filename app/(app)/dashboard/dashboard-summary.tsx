@@ -2,30 +2,39 @@
 
 import { organizationFetch as fetch } from "@/lib/organization-fetch";
 
+import { ArrowDownLeft, ArrowUpRight, ChartNoAxesCombined, CalendarRange } from "lucide-react";
+import { Select, StatCard, Skeleton, Button, Badge, DataTable } from "@/components/ui/primitives";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { MonthlyChart } from "./monthly-chart";
-import { SalesOverview } from "./sales-overview";
-import { BalanceOverview } from "./balance-overview";
+import { AssistantPanel } from "./assistant-panel";
+import { dateFormat, money } from "./chart-scale";
+import { MonthlyChart, PerformanceChart, type Month } from "./monthly-chart";
+import { SalesOverview, SalesCard, type Sales } from "./sales-overview";
+import { BalanceOverview, BalanceDetails, type Balances } from "./balance-overview";
 import { DashboardDateFilter, type DashboardRange } from "./dashboard-date-filter";
 
 type Year = { id: string; name: string; status: "OPEN" | "CLOSED"; startDate: string; endDate: string };
 type Summary = {
   fiscalYear: { name: string }; revenue: string; expenses: string; profit: string;
   postedCount: number; draftCount: number;
-  recentPosted: { id: string; number: number; date: string; description: string }[];
+  recentTransactions: { id: string; type: "INCOME" | "EXPENSE"; amount: string; date: string; description: string | null }[];
+  recentPosted: { id: string; number: number; date: string; description: string | null }[];
 };
-const amount = (value: string) => BigInt(value).toLocaleString("fa-IR");
-const dateFormat = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeZone: "UTC" });
-
-export function DashboardSummary({ years, cashAccounts }: { years: Year[]; cashAccounts: { id: string; code: string; name: string; isActive: boolean }[] }) {
+export function DashboardSummary({ years, cashAccounts, organization, user, preview }: {
+  organization: string; user: string;
+  preview?: { summary: Summary; months: Month[]; sales: Sales; balances: Balances };
+  years: Year[];
+  cashAccounts: { id: string; code: string; name: string; isActive: boolean }[];
+}) {
   const [year, setYear] = useState(years.find((item) => item.status === "OPEN")?.id ?? years[0].id);
   const [summary, setSummary] = useState<Summary | null>(null);
+  const [filterOpen, setFilterOpen] = useState(false);
   const [range, setRange] = useState<DashboardRange | null>(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (preview) return;
     const controller = new AbortController();
     async function load() {
       try {
@@ -40,8 +49,7 @@ export function DashboardSummary({ years, cashAccounts }: { years: Year[]; cashA
     }
     void load();
     return () => controller.abort();
-  }, [year, range, attempt]);
-  const profit = summary ? BigInt(summary.profit) : 0n;
+  }, [year, range, attempt, preview]);
   const activeYear = years.find((item) => item.id === year)!;
   const rangeLabel = range ? `از ${dateFormat.format(new Date(`${range.from}T00:00:00Z`))} تا ${dateFormat.format(new Date(`${range.to}T00:00:00Z`))}` : "کل سال مالی";
 
@@ -50,35 +58,95 @@ export function DashboardSummary({ years, cashAccounts }: { years: Year[]; cashA
     setSummary(null); setError(""); setRange(next);
   }
 
-  return <div className="mt-8 space-y-6">
-    <div className="flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div><h2 className="font-modam text-lg font-bold text-slate-900">خلاصه عملکرد</h2><p className="mt-1 text-sm text-slate-500">اطلاعات بر اساس سال مالی انتخاب‌شده</p></div>
-      <label className="w-full text-sm font-medium text-slate-700 sm:w-64">سال مالی<select value={year} onChange={(event) => { setYear(event.target.value); setRange(null); setSummary(null); setError(""); }} className="mt-2 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100">{years.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.status === "OPEN" ? "باز" : "بسته"}</option>)}</select></label>
+  const data = preview?.summary ?? summary;
+  return <div className="space-y-5">
+    <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="min-w-0 wrap-anywhere">
+        <p className="mb-1 text-sm font-medium text-emerald-800">{organization}</p>
+        <h1 className="font-modam text-2xl font-bold sm:text-3xl">سلام، {user}</h1>
+      </div>
+      {preview ? <Badge tone="warning">پیش‌نمایش با داده‌های نمونه · {activeYear.name}</Badge> :
+        <div className="flex flex-wrap items-center gap-2">
+          <Select aria-label="سال مالی" className="w-auto max-w-full" value={year} onChange={event => {
+            setYear(event.target.value); setRange(null); setSummary(null); setError(""); setFilterOpen(false);
+          }}>
+            {years.map(item => <option key={item.id} value={item.id}>{item.name} · {item.status === "OPEN" ? "باز" : "بسته"}</option>)}
+          </Select>
+          <Button variant="outline" aria-expanded={filterOpen} onClick={() => setFilterOpen(!filterOpen)}>
+            <CalendarRange size={17} />بازه زمانی
+          </Button>
+        </div>}
     </div>
-    <SalesOverview key={`sales:${year}`} yearId={year} />
-    <BalanceOverview yearId={year} accounts={cashAccounts} />
-    <DashboardDateFilter key={`date-filter:${year}`} startDate={activeYear.startDate} endDate={activeYear.endDate} onApply={applyRange} />
-    <p className="text-sm font-medium text-slate-700" aria-live="polite">بازه اعمال‌شده برای عملکرد و اسناد: {rangeLabel}</p>
-    {error ? <div role="alert" className="rounded-xl bg-red-50 p-5 text-sm text-red-700">{error} <button type="button" onClick={() => { setError(""); setSummary(null); setAttempt((value) => value + 1); }} className="font-semibold underline underline-offset-4">تلاش دوباره</button></div> : !summary ? <p role="status" className="rounded-xl bg-white p-6 text-sm text-slate-600">در حال دریافت اطلاعات داشبورد…</p> : <>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <Metric title="خالص درآمد" value={`${amount(summary.revenue)} ریال`} detail="اسناد نهایی در بازه اعمال‌شده" />
-        <Metric title="خالص هزینه" value={`${amount(summary.expenses)} ریال`} detail="اسناد نهایی در بازه اعمال‌شده" />
-        <Metric title={profit < 0n ? "زیان" : profit > 0n ? "سود" : "سود و زیان"} value={`${(profit < 0n ? -profit : profit).toLocaleString("fa-IR")} ریال`} detail="درآمد منهای هزینه" highlight={profit < 0n ? "loss" : "profit"} />
-      </div>
-      <p className="text-xs leading-6 text-slate-500">مبالغ بر اساس گردش مستقیم حساب‌های درآمد و هزینه در اسناد نهایی بازه اعمال‌شده محاسبه شده‌اند؛ ردیف‌های بستن حساب‌های موقت در عملکرد لحاظ نمی‌شوند.</p>
-      <MonthlyChart key={`${year}:${range?.from ?? ""}:${range?.to ?? ""}`} yearId={year} range={range} />
-      <div className="grid gap-5 lg:grid-cols-3">
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2">
-          <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-modam text-lg font-bold">آخرین اسناد نهایی</h2><p className="mt-1 text-xs text-slate-500">تا پنج سند بر اساس تاریخ سند</p></div><Link href="/dashboard/journal" className="text-sm font-semibold text-emerald-700 underline underline-offset-4">همه اسناد</Link></div>
-          {summary.recentPosted.length === 0 ? <p className="mt-5 rounded-xl bg-slate-50 p-5 text-sm text-slate-600">در بازه اعمال‌شده سند نهایی ثبت نشده است.</p> : <ul className="mt-4 divide-y divide-slate-100">{summary.recentPosted.map((entry) => <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 py-4"><div className="min-w-0"><p className="text-sm font-semibold text-slate-800">سند شماره {entry.number.toLocaleString("fa-IR")}</p><p className="mt-1 break-words text-sm text-slate-500">{entry.description || "بدون شرح"}</p></div><time className="text-sm text-slate-500" dateTime={entry.date}>{dateFormat.format(new Date(entry.date))}</time></li>)}</ul>}
-        </section>
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="font-modam text-lg font-bold">وضعیت اسناد</h2><p className="mt-1 text-xs text-slate-500">{summary.fiscalYear.name}</p><dl className="mt-5 space-y-3"><div className="flex justify-between rounded-xl bg-emerald-50 p-4 text-sm"><dt className="text-emerald-800">نهایی‌شده</dt><dd className="font-bold text-emerald-900">{summary.postedCount.toLocaleString("fa-IR")}</dd></div><div className="flex justify-between rounded-xl bg-amber-50 p-4 text-sm"><dt className="text-amber-800">پیش‌نویس</dt><dd className="font-bold text-amber-900">{summary.draftCount.toLocaleString("fa-IR")}</dd></div></dl><Link href="/dashboard/reports/profit-loss" className="mt-5 inline-block text-sm font-semibold text-emerald-700 underline underline-offset-4">مشاهده گزارش سود و زیان</Link></section>
-      </div>
-    </>}
+    {!preview && <div hidden={!filterOpen}>
+      <DashboardDateFilter key={year} startDate={activeYear.startDate} endDate={activeYear.endDate}
+        onApply={next => { applyRange(next); setFilterOpen(false); }} />
+    </div>}
+    <div className="flex flex-wrap items-center justify-between gap-2 text-xs leading-6 text-slate-600">
+      <span aria-live="polite">عملکرد مالی و فعالیت‌ها · {rangeLabel}</span>
+      <Link href="/dashboard/reports/profit-loss" className="font-semibold text-emerald-800">گزارش سود و زیان ←</Link>
+    </div>
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {error ? <div role="alert" className="hs-panel text-sm text-red-700 sm:col-span-2 xl:col-span-3">{error}
+        <Button variant="ghost" onClick={() => { setError(""); setAttempt(attempt + 1); }}>تلاش دوباره</Button>
+      </div> : data ? <Metrics summary={data} /> : [1,2,3].map(key => <Skeleton className="h-40" key={key} />)}
+      {preview ? <SalesCard sales={preview.sales} /> : <SalesOverview key={year} yearId={year} />}
+    </div>
+    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(290px,1fr)]">
+      {preview ? <PerformanceChart months={preview.months} /> :
+        <MonthlyChart key={year + rangeLabel} yearId={year} range={range} />}
+      <AssistantPanel key={year} name={activeYear.name} yearId={preview ? undefined : year} />
+    </div>
+    {data && <Activity summary={data} />}
+    {preview ? <BalanceDetails data={preview.balances} /> : <BalanceOverview key={year} yearId={year} accounts={cashAccounts} />}
   </div>;
 }
 
-function Metric({ title, value, detail, highlight }: { title: string; value: string; detail: string; highlight?: "profit" | "loss" }) {
-  const colors = highlight === "loss" ? "border-red-200 bg-red-50" : highlight === "profit" ? "border-emerald-200 bg-emerald-50" : "border-slate-200 bg-white";
-  return <div className={`min-w-0 rounded-2xl border p-5 shadow-sm ${colors}`}><p className="text-sm text-slate-600">{title}</p><p className="mt-4 break-words text-xl font-bold text-slate-900">{value}</p><p className="mt-2 text-xs text-slate-500">{detail}</p></div>;
+function Metrics({ summary }: { summary: Summary }) {
+  const profit = BigInt(summary.profit);
+  const amount = (value: string) => <><bdi>{money(value)}</bdi> <small className="text-xs font-normal">ریال</small></>;
+  return <>
+    <StatCard title="خالص درآمد" tone="success" icon={<ArrowDownLeft size={20} />} value={amount(summary.revenue)} detail="گردش حساب‌های درآمد" />
+    <StatCard title="خالص هزینه" tone="warning" icon={<ArrowUpRight size={20} />} value={amount(summary.expenses)} detail="گردش حساب‌های هزینه" />
+    <div className={`min-w-0 rounded-2xl p-4 text-white shadow-sm sm:p-5 ${profit < 0n ? "bg-rose-900" : "bg-[#10483e]"}`}>
+      <div className="flex items-center justify-between text-sm">
+        {profit < 0n ? "زیان" : "سود خالص"}
+        <ChartNoAxesCombined className="rounded-xl bg-white/15 p-2" size={36} />
+      </div>
+      <p className="mt-3 text-xl font-bold wrap-anywhere">{amount((profit < 0n ? -profit : profit).toString())}</p>
+      <p className="mt-2 text-xs leading-6 text-white/80">درآمد منهای هزینه</p>
+    </div>
+  </>;
+}
+
+function Activity({ summary }: { summary: Summary }) {
+  const [journal, setJournal] = useState(false);
+  const { recentTransactions, recentPosted, postedCount, draftCount } = summary;
+  return <section className="hs-panel">
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <h2 className="font-modam text-lg font-bold">آخرین فعالیت‌ها</h2>
+      <div className="flex flex-wrap gap-1 rounded-xl bg-canvas p-1">
+        {["تراکنش‌ها", "اسناد حسابداری"].map((title, i) =>
+          <button type="button" className="cursor-pointer rounded-lg px-3 py-2 text-sm text-slate-600 aria-pressed:bg-white aria-pressed:text-emerald-800 aria-pressed:shadow-sm"
+            key={title} aria-pressed={journal === !!i} onClick={() => setJournal(!!i)}>{title}</button>)}
+      </div>
+    </div>
+    {journal && <div className="mb-4 flex flex-wrap gap-2">
+      <Badge tone="success">{postedCount.toLocaleString("fa-IR")} سند نهایی</Badge>
+      <Badge tone="warning">{draftCount.toLocaleString("fa-IR")} پیش‌نویس</Badge>
+    </div>}
+    {journal ? <DataTable caption="آخرین اسناد نهایی" rows={recentPosted} rowKey={row => row.id} empty="سند نهایی در این بازه ثبت نشده است." columns={[
+      { key: "number", label: "شماره سند", render: row => row.number.toLocaleString("fa-IR") },
+      { key: "description", label: "شرح", render: row => row.description || "بدون شرح" },
+      { key: "date", label: "تاریخ", render: row => dateFormat.format(new Date(row.date)) },
+    ]} /> : <DataTable caption="آخرین درآمد و هزینه نهایی" rows={recentTransactions} rowKey={row => row.id} empty="درآمد یا هزینه نهایی در این بازه ثبت نشده است." columns={[
+      { key: "description", label: "شرح", render: row => row.description || "بدون شرح" },
+      { key: "type", label: "نوع", render: row => row.type === "INCOME" ? <Badge tone="success">درآمد</Badge> : <Badge tone="warning">هزینه</Badge> },
+      { key: "date", label: "تاریخ", render: row => dateFormat.format(new Date(row.date)) },
+      { key: "amount", label: "مبلغ (ریال)", render: row => <bdi className="font-bold">{money(row.amount)}</bdi> },
+    ]} />}
+    <div className="mt-4 flex flex-wrap justify-between gap-2 text-xs text-slate-600">
+      <span>حداکثر پنج مورد نهایی به ترتیب تاریخ</span>
+      <Link className="font-semibold text-emerald-800" href={journal ? "/dashboard/journal" : "/dashboard/transactions"}>{journal ? "همه اسناد" : "همه درآمدها و هزینه‌ها"} ←</Link>
+    </div>
+  </section>;
 }

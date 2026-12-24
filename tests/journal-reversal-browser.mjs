@@ -62,7 +62,7 @@ export async function testJournalReversalBrowser({ chromePath, base, cookie, sou
       await call("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
       await call("Page.navigate", { url: `${base}/dashboard/invoices` });
       await until(`!!document.querySelector('select')`, "Invoice list did not load");
-      await evaluate(`(() => { const el = Array.from(document.querySelectorAll('select')).find(x => Array.from(x.options).some(o => o.value === 'issued')); el.value = 'issued'; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await evaluate(`document.querySelector('button[data-status=issued]').click()`);
       const invoiceSelector = `[data-invoice-id="${invoiceId}"]`;
       const paidSelector = `[data-invoice-id="${paidInvoiceId}"]`;
       await until(`!!document.querySelector(${JSON.stringify(invoiceSelector)}) && !!document.querySelector(${JSON.stringify(paidSelector)})`, "Issued invoices did not load");
@@ -85,7 +85,7 @@ export async function testJournalReversalBrowser({ chromePath, base, cookie, sou
       assert.ok(await evaluate(`document.querySelector(${JSON.stringify(invoiceSelector)}).innerText.includes('مشاهده سند برگشتی')`));
       await call("Page.reload");
       await until(`!!document.querySelector('select')`, "Invoice page did not reload");
-      await evaluate(`(() => { const el = Array.from(document.querySelectorAll('select')).find(x => Array.from(x.options).some(o => o.value === 'cancelled')); el.value = 'cancelled'; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await evaluate(`document.querySelector('button[data-status=cancelled]').click()`);
       await until(`document.querySelector(${JSON.stringify(invoiceSelector)})?.innerText.includes('دلیل ابطال: اصلاح فاکتور')`, "Cancellation did not persist after reload");
       console.log("Invoice cancellation browser checks passed.");
       return;

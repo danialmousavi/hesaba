@@ -1,10 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useState } from "react";
 
 export function AssistantLauncher() {
   const [open, setOpen] = useState(false);
+  const path = usePathname();
+  // The parties page provides an inline shortcut so row actions stay unobstructed.
+  if (path === "/dashboard/parties") return null;
 
   return <>
     <button type="button" onClick={() => setOpen(true)} aria-label="باز کردن دستیار هوشمند" className="fixed bottom-5 left-5 z-40 flex h-14 items-center gap-2 rounded-full bg-emerald-700 px-4 text-sm font-bold text-white shadow-lg shadow-emerald-900/25 transition hover:bg-emerald-800 focus:outline-none focus:ring-4 focus:ring-emerald-200 print:hidden sm:bottom-7 sm:left-7">

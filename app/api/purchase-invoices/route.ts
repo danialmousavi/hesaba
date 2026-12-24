@@ -1,17 +1,60 @@
+import { z } from "zod";
+import { calculateInvoice } from "@/lib/invoice-calculation";
 import { purchaseInvoiceInput } from "@/lib/purchase-invoice-input";
 import { guardOrganizationRead, guardOrganizationWrite, organizationContext, organizationContextError } from "@/lib/organization-context";
 import { prisma } from "@/lib/prisma";
 
 const headers = { "Cache-Control": "private, no-store" };
 
+const querySchema = z.strictObject({
+  page: z.coerce.number().int().min(1).max(10000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(100),
+  status: z.enum(["DRAFT", "ISSUED"]).optional(),
+  fiscalYearId: z.string().cuid().optional(),
+});
+
 export async function GET(request: Request) {
   try {
     const context = await organizationContext(request, 403);
-    const invoices = await prisma.$transaction(async (tx) => {
+    const params = querySchema.safeParse(Object.fromEntries(new URL(request.url).searchParams));
+    if (!params.success) return Response.json({ error: "فیلترهای خرید معتبر نیستند." }, { status: 400, headers });
+    const { page, pageSize, status, fiscalYearId } = params.data;
+    const where = { organizationId: context.organizationId, status, fiscalYearId };
+    const account = { select: { id: true, code: true, name: true } } as const;
+    const [rows, total] = await prisma.$transaction(async tx => {
       await guardOrganizationRead(tx, context);
-      return tx.purchaseInvoice.findMany({ where: { organizationId: context.organizationId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100, select: { id: true, fiscalYearId: true, supplierId: true, supplierReference: true, date: true, status: true, supplier: { select: { name: true } } } });
+      return Promise.all([
+        tx.purchaseInvoice.findMany({
+          where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: pageSize, skip: (page - 1) * pageSize,
+          select: {
+            id: true, fiscalYearId: true, supplierId: true, supplierReference: true, date: true,
+            status: true, description: true, taxAccount: account,
+            fiscalYear: { select: { name: true, status: true } },
+            journalEntry: { select: { id: true, number: true } },
+            supplier: { select: { name: true, accountLinks: {
+              where: { purpose: "PAYABLE" }, select: { account },
+            } } },
+            lines: { orderBy: { position: "asc" }, select: {
+              position: true, productName: true, quantity: true, unitPrice: true, discountAmount: true,
+              taxAmount: true, debitAccount: account,
+            } },
+          },
+        }),
+        tx.purchaseInvoice.count({ where }),
+      ]);
     }, { isolationLevel: "RepeatableRead" });
-    return Response.json({ invoices }, { headers });
+    const invoices = rows.map(row => {
+      const lines = row.lines.map(line => ({
+        ...line, quantity: line.quantity.toFixed(3), unitPrice: line.unitPrice.toFixed(0),
+        discountAmount: line.discountAmount.toFixed(0), taxAmount: line.taxAmount.toFixed(0),
+      }));
+      const calculation = calculateInvoice(lines);
+      return {
+        ...row, supplier: { name: row.supplier.name }, payable: row.supplier.accountLinks[0]?.account ?? null,
+        lines: lines.map((line, index) => ({ ...line, amounts: calculation.lines[index] })), totals: calculation.totals,
+      };
+    });
+    return Response.json({ invoices, total, page, pageSize }, { headers });
   } catch (error) {
     return organizationContextError(error) ?? Response.json({ error: "دریافت فاکتورهای خرید انجام نشد." }, { status: 500, headers });
   }

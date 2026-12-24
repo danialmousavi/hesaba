@@ -1,5 +1,6 @@
 "use client";
 
+import { focusTarget, useWorkspaceCommand } from "../commands";
 import { organizationFetch as fetch } from "@/lib/organization-fetch";
 
 import Link from "next/link";
@@ -23,6 +24,15 @@ export function TransactionForm({ year, accounts, onCreated, initial, onCancel }
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  useWorkspaceCommand(initial ? "" : "/dashboard/transactions", ({ action }) => {
+    if (pending || (action !== "INCOME" && action !== "EXPENSE")) return;
+    if (action !== type) {
+      if (category && !window.confirm("با تغییر نوع عملیات، حساب دسته‌بندی پاک می‌شود. ادامه می‌دهید؟")) return;
+      setType(action);
+      setCategory("");
+    }
+    focusTarget(dateId + "-amount");
+  });
   const categories = accounts.filter((account) => account.type === (type === "INCOME" ? "REVENUE" : "EXPENSE"));
   const settlementAccounts = accounts.filter((account) => account.type === "ASSET" && !account.assignedToParty);
 
@@ -52,7 +62,7 @@ export function TransactionForm({ year, accounts, onCreated, initial, onCancel }
     <p className="text-sm text-slate-600">سال مالی باز: <span className="font-semibold text-slate-800">{year.name}</span></p>
     <label className="block text-sm font-medium">نوع عملیات<select value={type} onChange={(event) => { setType(event.target.value as "INCOME" | "EXPENSE"); setCategory(""); }} className={field}><option value="INCOME">درآمد</option><option value="EXPENSE">هزینه</option></select></label>
     <div className="text-sm font-medium"><label htmlFor={dateId}>تاریخ</label><DatePicker id={dateId} value={date} onChange={setDate} minDate={persianDate(year.startDate)} maxDate={persianDate(year.endDate)} calendar={persian} locale={persianFa} format="YYYY/MM/DD" inputClass={field} containerClassName="w-full" editable={false} placeholder="انتخاب تاریخ شمسی" /></div>
-    <label className="block text-sm font-medium">مبلغ (ریال)<input name="amount" defaultValue={initial?.amount} required inputMode="numeric" maxLength={20} dir="ltr" className={field} /><span className="mt-1 block text-xs leading-6 text-slate-500">عدد صحیح مثبت را بدون جداکننده وارد کنید.</span></label>
+    <label className="block text-sm font-medium">مبلغ (ریال)<input id={dateId + "-amount"} name="amount" defaultValue={initial?.amount} required inputMode="numeric" maxLength={20} dir="ltr" className={field} /><span className="mt-1 block text-xs leading-6 text-slate-500">عدد صحیح مثبت را بدون جداکننده وارد کنید.</span></label>
     <label className="block text-sm font-medium">شرح<input name="description" defaultValue={initial?.description} required maxLength={500} className={field} /></label>
     <label className="block text-sm font-medium">حساب {type === "INCOME" ? "درآمد" : "هزینه"}<select required value={category} onChange={(event) => setCategory(event.target.value)} className={field}><option value="">انتخاب حساب</option>{initial && category === initial.categoryAccountId && !categories.some((account) => account.id === category) && <option value={category} disabled>{initial.categoryAccount.code} — {initial.categoryAccount.name} (دیگر قابل انتخاب نیست)</option>}{categories.map((account) => <option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}</select></label>
     <label className="block text-sm font-medium">حساب تسویه<select name="settlementAccountId" required defaultValue={initial?.settlementAccountId ?? ""} className={field}><option value="">انتخاب حساب</option>{initial && !settlementAccounts.some((account) => account.id === initial.settlementAccountId) && <option value={initial.settlementAccountId} disabled>{initial.settlementAccount.code} — {initial.settlementAccount.name} (دیگر قابل انتخاب نیست)</option>}{settlementAccounts.map((account) => <option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}</select><span className="mt-1 block text-xs leading-6 text-slate-500">یک حساب دارایی مناسب برای صندوق یا بانک انتخاب کنید.</span></label>

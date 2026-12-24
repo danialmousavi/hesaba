@@ -22,6 +22,7 @@ export type AssistantCapability = {
 };
 
 export const assistantCapabilities: AssistantCapability[] = [
+  { title: "فاکتورهای خرید", href: "/dashboard/purchase-invoices", description: "پیش‌نویس خرید و ثبت بدهی تأمین‌کننده را مدیریت می‌کند.", operations: ["مشاهده خرید", "پیش‌نمایش و ثبت"], access: "GUIDE", keywords: /(فاکتور(?:‌?های?)?[\s‌]+خرید|خرید از ت[اأ]مین)/u },
   { title: "نمای کلی", href: "/dashboard", description: "شاخص‌های درآمد، هزینه، سود و آخرین اسناد را نشان می‌دهد.", operations: ["بررسی سریع وضعیت مالی"], access: "READ", keywords: /(داشبورد|نمای کلی|خلاصه)/u },
   { title: "سازمان من", href: "/dashboard/organization", description: "مشخصات سازمان و در حالت آزمایشی، اعضا و نقش‌ها را مدیریت می‌کند.", operations: ["ویرایش مشخصات", "مدیریت عضو و نقش"], access: "GUIDE", keywords: /(سازمان|اعضا|نقش|کاربر)/u },
   { title: "پروفایل و امنیت", href: "/dashboard/profile", description: "نام، رمز عبور و نشست‌های حساب کاربری را مدیریت می‌کند.", operations: ["ویرایش پروفایل", "تغییر رمز", "مدیریت نشست"], access: "GUIDE", keywords: /(پروفایل|رمز|گذرواژه|امنیت|حساب کاربری)/u },

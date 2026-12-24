@@ -2,7 +2,11 @@
 
 import { organizationFetch as fetch } from "@/lib/organization-fetch";
 
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+
+import { WalletCards } from "lucide-react";
+import { Drawer } from "@/components/ui/overlays";
+import { Button } from "@/components/ui/primitives";
 
 type Party = { id: string; name: string; isActive: boolean; isCustomer: boolean; isSupplier: boolean };
 type Purpose = "RECEIVABLE" | "PAYABLE";
@@ -13,12 +17,12 @@ const selectClass = "mt-2 block w-full rounded-lg border border-slate-300 bg-whi
 const secondary = "rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50";
 
 export function PartyAccounts({ party, canManage }: { party: Party; canManage: boolean }) {
-  const [open, setOpen] = useState(false);
-  const panelId = useId();
-  return <div className="mt-4 border-t border-slate-100 pt-4">
-    <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen((value) => !value)} className="text-sm font-semibold text-emerald-700 underline underline-offset-4">{open ? "بستن حساب‌های شخص" : "مشاهده حساب‌های شخص"}</button>
-    <div id={panelId}>{open && <AccountPanel party={party} canManage={canManage} />}</div>
-  </div>;
+  return <Drawer title="حساب‌های شخص" description={party.name}
+    trigger={<Button variant="ghost" className="px-3 text-emerald-800" title="مشاهده حساب‌های شخص" aria-label={"حساب‌های " + party.name}>
+      <WalletCards size={18} />
+    </Button>}>
+    <AccountPanel party={party} canManage={canManage} />
+  </Drawer>;
 }
 
 function AccountPanel({ party, canManage }: { party: Party; canManage: boolean }) {

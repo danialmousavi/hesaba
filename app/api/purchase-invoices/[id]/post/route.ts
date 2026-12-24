@@ -31,6 +31,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       if (total <= 0n || (tax > 0n && !invoice.taxAccountId)) return { status: 400, error: "مبلغ یا حساب مالیات معتبر نیست." } as const;
       const link = await tx.partyAccount.findFirst({ where: { organizationId: member.organizationId, partyId: invoice.supplierId, purpose: "PAYABLE" }, select: { accountId: true } });
       if (!link) return { status: 409, error: "حساب پرداختنی تأمین‌کننده مشخص نیست." } as const;
+      const expectedPayable = request.headers.get("x-expected-payable-id");
+      if (expectedPayable && expectedPayable !== link.accountId) return { status: 409, error: "حساب پرداختنی تغییر کرده است. پیش‌نمایش را دوباره بررسی کنید." } as const;
       const debitIds = [...new Set(invoice.lines.map((line) => line.debitAccountId).concat(invoice.taxAccountId ? [invoice.taxAccountId] : []))];
       if (debitIds.includes(link.accountId)) return { status: 400, error: "حساب پرداختنی باید از حساب‌های خرید و مالیات متفاوت باشد." } as const;
       const accountIds = [...debitIds, link.accountId];

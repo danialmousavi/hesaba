@@ -1,5 +1,7 @@
 "use client";
 
+import { LogOut } from "lucide-react";
+import { Button } from "@/components/ui/primitives";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
@@ -31,17 +33,16 @@ export function SignOutButton() {
   }
 
   return (
-    <div className="text-left">
-      <button
-        className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-700 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
-        disabled={isSigningOut}
+    <div className="relative text-left">
+      <Button variant="ghost" className="px-3 hover:text-red-700" aria-label="خروج از حساب" title="خروج از حساب" loading={isSigningOut}
         onClick={handleSignOut}
         type="button"
       >
-        {isSigningOut ? "در حال خروج…" : "خروج از حساب"}
-      </button>
+        {!isSigningOut && <LogOut size={18} aria-hidden />}
+        <span className="hidden sm:inline">{isSigningOut ? "در حال خروج…" : "خروج از حساب"}</span>
+      </Button>
       {errorMessage ? (
-        <p className="mt-2 text-xs text-red-700" role="alert">
+        <p className="absolute left-0 z-10 mt-2 w-52 rounded-xl bg-red-50 p-3 text-xs text-red-700 shadow-sm" role="alert">
           {errorMessage}
         </p>
       ) : null}

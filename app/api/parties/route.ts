@@ -6,6 +6,7 @@ import { guardOrganizationRead, guardOrganizationWrite, organizationContext, org
 import { isTransactionConflict } from "@/lib/prisma-errors";
 
 const querySchema = z.object({
+  counts: z.enum(["1"]).optional(),
   search: z.string().trim().max(150).default(""),
   role: z.enum(["all", "customer", "supplier"]).default("all"),
   status: z.enum(["all", "active", "inactive"]).default("all"),
@@ -27,14 +28,25 @@ export async function GET(request: Request) {
     ...(search ? { OR: [{ name: { contains: search, mode: "insensitive" } }, { phone: { contains: search, mode: "insensitive" } }, { email: { contains: search, mode: "insensitive" } }] } : {}),
   };
   try {
-    const [parties, total] = await prisma.$transaction(async (tx) => {
+    const [parties, total, groups] = await prisma.$transaction(async (tx) => {
       await guardOrganizationRead(tx, member);
       return Promise.all([
         tx.party.findMany({ where, select: partyFields, orderBy: [{ name: "asc" }, { id: "asc" }], skip: (page - 1) * pageSize, take: pageSize }),
         tx.party.count({ where }),
+        parsed.data.counts ? tx.party.groupBy({
+          by: ["isCustomer", "isSupplier"],
+          where: { organizationId: member.organizationId },
+          _count: { _all: true },
+        }) : undefined,
       ]);
     }, { isolationLevel: "RepeatableRead" });
-    return Response.json({ parties, total, page, pageSize }, { headers: { "Cache-Control": "no-store" } });
+    const counts = groups?.reduce((result, group) => {
+      result.all += group._count._all;
+      if (group.isCustomer) result.customer += group._count._all;
+      if (group.isSupplier) result.supplier += group._count._all;
+      return result;
+    }, { all: 0, customer: 0, supplier: 0 });
+    return Response.json({ parties, total, page, pageSize, counts }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const contextError = organizationContextError(error);
     if (contextError) return contextError;

@@ -78,7 +78,7 @@ export function OrganizationPicker({ standalone = false }: { standalone?: boolea
     const interval = window.setInterval(() => { void checkSelection(); }, 15_000);
     window.addEventListener("focus", checkSelection);
     return () => { disposed = true; window.clearInterval(interval); window.removeEventListener("focus", checkSelection); };
-  }, [selection?.active?.organization?.id, standalone]);
+  }, [selection?.active, standalone]);
 
   useEffect(() => {
     if (!changedElsewhere) return;
@@ -107,7 +107,7 @@ export function OrganizationPicker({ standalone = false }: { standalone?: boolea
     {error && <p role="alert" className="text-sm text-red-700">{error} <button type="button" onClick={() => setAttempt((value) => value + 1)} className="underline">تلاش دوباره</button></p>}
     {!selection && !error && <p role="status" className="text-sm text-slate-500">در حال دریافت سازمان‌ها…</p>}
     {selection && <div className="flex flex-wrap items-end gap-2">
-      <label className="block min-w-48 text-xs font-medium text-slate-600">سازمان فعال<select value={selected} onChange={(event) => setSelected(event.target.value)} disabled={pending} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"><option value="">انتخاب سازمان</option>{selection.memberships.map((item) => <option key={item.organizationId} value={item.organizationId}>{item.organization.name} · {roleNames[item.role]}</option>)}</select></label>
+      <label className="block min-w-0 w-full sm:w-64 text-xs font-medium text-slate-600">سازمان فعال<select value={selected} onChange={(event) => setSelected(event.target.value)} disabled={pending} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"><option value="">انتخاب سازمان</option>{selection.memberships.map((item) => <option key={item.organizationId} value={item.organizationId}>{item.organization.name} · {roleNames[item.role]}</option>)}</select></label>
       <button type="button" onClick={change} disabled={pending || !selected || selected === selection.active?.organization.id} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{pending ? "در حال تغییر…" : "تغییر سازمان"}</button>
       {selection.active && <span className="text-xs text-slate-500">نقش: {roleNames[selection.active.role]}</span>}
       {standalone && selection.active && <a href="/dashboard" className="text-sm font-semibold text-emerald-700 underline">ورود به داشبورد</a>}
