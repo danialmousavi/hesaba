@@ -1,77 +1,101 @@
 "use client";
 
-import { organizationFetch as fetch } from "@/lib/organization-fetch";
-
+import { SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useId, useState, type FormEvent } from "react";
-import DatePicker, { DateObject } from "react-multi-date-picker";
-import persian from "react-date-object/calendars/persian";
-import gregorian from "react-date-object/calendars/gregorian";
-import persianFa from "react-date-object/locales/persian_fa";
-import gregorianEn from "react-date-object/locales/gregorian_en";
+import { useState } from "react";
+import { Badge, Button, Select } from "@/components/ui/primitives";
+import { PersianDatePicker } from "@/components/ui/fields";
+import { Metrics, money, ReportTable, useReport, YearField, type Year } from "../report-ui";
 
-type Year = { id: string; name: string; status: "OPEN" | "CLOSED"; startDate: string; endDate: string };
-type Filters = { fiscalYearId: string; customerId: string; from: string; to: string; asOf: string; paymentStatus: string; page: number };
-type Report = { fiscalYear: Year; filters: { from: string; to: string; asOf: string }; totals: { count: string; subtotal: string; discount: string; tax: string; amount: string; paid: string; remaining: string }; rows: { id: string; number: number; date: string; customerName: string; journalEntryId: string; amount: string; paid: string; remaining: string; paymentStatus: "unpaid" | "partial" | "paid" }[]; page: number; pageSize: number };
-const field = "mt-2 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100";
-const money = (value: string) => BigInt(value).toLocaleString("fa-IR");
-const toPersian = (value: string) => new DateObject({ date: value, format: "YYYY-MM-DD", calendar: gregorian, locale: gregorianEn }).convert(persian, persianFa);
-const toIso = (value: DateObject | null) => value?.isValid ? new DateObject(value).convert(gregorian, gregorianEn).format("YYYY-MM-DD") : "";
-const showDate = (value: string) => new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`));
+type Period = Year & {startDate:string;endDate:string};
+type Report = {
+  fiscalYear: Period; filters: { from:string; to:string; asOf:string };
+  totals: { count:string; discount:string; tax:string; amount:string; paid:string; remaining:string };
+  rows: {id:string; number:number; date:string; customerName:string; journalEntryId:string; amount:string; paid:string; remaining:string; paymentStatus:"unpaid"|"partial"|"paid"}[];
+  page:number; pageSize:number;
+};
+const statuses = {all:"همه فاکتورها",unpaid:"دریافت‌نشده",partial:"دریافت جزئی",paid:"تسویه‌شده"};
+const showDate = (date:string) => new Date(date).toLocaleDateString("fa-IR",{dateStyle:"medium",timeZone:"UTC"});
+const defaults = (year:Period) => ({fiscalYearId:year.id,from:year.startDate,to:year.endDate,asOf:year.endDate,customerId:"",paymentStatus:"all"});
 
-export function SalesReport({ years, customers }: { years: Year[]; customers: { id: string; name: string; isActive: boolean }[] }) {
-  const initial = years.find((year) => year.status === "OPEN") ?? years[0];
-  const [yearId, setYearId] = useState(initial.id);
-  const [customerId, setCustomerId] = useState("");
-  const [paymentStatus, setPaymentStatus] = useState("all");
-  const [from, setFrom] = useState<DateObject | null>(() => toPersian(initial.startDate));
-  const [to, setTo] = useState<DateObject | null>(() => toPersian(initial.endDate));
-  const [asOf, setAsOf] = useState<DateObject | null>(() => toPersian(initial.endDate));
-  const [filters, setFilters] = useState<Filters>({ fiscalYearId: initial.id, customerId: "", from: initial.startDate, to: initial.endDate, asOf: initial.endDate, paymentStatus: "all", page: 1 });
-  const [attempt, setAttempt] = useState(0);
-  const [validation, setValidation] = useState("");
-  const [result, setResult] = useState<{ key: string; data?: Report; error?: string } | null>(null);
-  const fromId = useId(), toId = useId(), asOfId = useId();
-  const year = years.find((item) => item.id === yearId)!;
-  const query = new URLSearchParams({ fiscalYearId: filters.fiscalYearId, from: filters.from, to: filters.to, asOf: filters.asOf, paymentStatus: filters.paymentStatus, page: String(filters.page), pageSize: "15", ...(filters.customerId ? { customerId: filters.customerId } : {}) }).toString();
-  const key = `${query}:${attempt}`;
-  useEffect(() => {
-    const controller = new AbortController();
-    async function load() {
-      try { const response = await fetch(`/api/reports/sales?${query}`, { cache: "no-store", signal: controller.signal }); const body = await response.json(); if (!response.ok) throw new Error(body.error || "دریافت گزارش انجام نشد."); if (!controller.signal.aborted) setResult({ key, data: body }); }
-      catch (error) { if (!controller.signal.aborted) setResult({ key, error: error instanceof Error ? error.message : "ارتباط با سرور برقرار نشد." }); }
-    }
-    void load(); return () => controller.abort();
-  }, [query, key]);
-  function apply(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const start = toIso(from), end = toIso(to), cutoff = toIso(asOf);
-    if (!start || !end || !cutoff || start < year.startDate || end > year.endDate || start > end || cutoff < end) { setValidation("بازه صدور باید داخل سال مالی باشد و تاریخ گزارش نباید پیش از پایان بازه باشد."); return; }
-    setValidation(""); setFilters({ fiscalYearId: yearId, customerId, from: start, to: end, asOf: cutoff, paymentStatus, page: 1 });
-  }
-  const current = result?.key === key ? result : null;
+export function SalesReport({years,customers}:{years:Period[]; customers:{id:string;name:string;isActive:boolean}[]}) {
+  const [expanded,setExpanded] = useState(false);
+  const [values,setValues] = useState(defaults(years.find(y=>y.status==="OPEN") ?? years[0]));
+  const [filters,setFilters] = useState(values);
+  const [page,setPage] = useState(1);
+  const [error,setError] = useState("");
+  const year = years.find(y=>y.id===values.fiscalYearId)!;
+  const query = new URLSearchParams({...filters,page:String(page),pageSize:"15"});
+  if (!filters.customerId) query.delete("customerId");
+  const {report,status,refresh} = useReport<Report>("/api/reports/sales?" + query);
+  const totals = report?.totals;
+  const rate = totals && BigInt(totals.amount)>0n ? Number(BigInt(totals.paid)*1000n/BigInt(totals.amount))/10 : null;
+  const dirty = values !== filters;
   return <>
-    <p className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-7 text-amber-900">فاکتورهای صادرشده در بازه انتخابی نشان داده می‌شوند. دریافت و ابطال تا تاریخ گزارش بر اساس تاریخ حسابداری محاسبه می‌شوند؛ تاریخ گزارش می‌تواند پس از پایان سال مالی باشد.</p>
-    <div className="mt-6 grid items-start gap-6 xl:grid-cols-[minmax(260px,320px)_minmax(0,1fr)]">
-      <form onSubmit={apply} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"><h2 className="font-modam text-xl font-bold">فیلتر گزارش</h2>
-        <label className="block text-sm font-medium">سال مالی<select className={field} value={yearId} onChange={(event) => { const selected = years.find((item) => item.id === event.target.value)!; setYearId(selected.id); setFrom(toPersian(selected.startDate)); setTo(toPersian(selected.endDate)); setAsOf(toPersian(selected.endDate)); setValidation(""); }}>{years.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.status === "OPEN" ? "باز" : "بسته"}</option>)}</select></label>
-        <label className="block text-sm font-medium">مشتری<select className={field} value={customerId} onChange={(event) => setCustomerId(event.target.value)}><option value="">همه مشتریان</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}{customer.isActive ? "" : " (غیرفعال)"}</option>)}</select></label>
-        <label className="block text-sm font-medium">وضعیت دریافت<select className={field} value={paymentStatus} onChange={(event) => setPaymentStatus(event.target.value)}><option value="all">همه فاکتورها</option><option value="unpaid">دریافت‌نشده</option><option value="partial">دریافت جزئی</option><option value="paid">تسویه‌شده</option></select></label>
-        <div className="text-sm font-medium"><label htmlFor={fromId}>از تاریخ صدور</label><DatePicker id={fromId} value={from} onChange={setFrom} minDate={toPersian(year.startDate)} maxDate={toPersian(year.endDate)} calendar={persian} locale={persianFa} format="YYYY/MM/DD" inputClass={field} containerClassName="w-full" editable={false} /></div>
-        <div className="text-sm font-medium"><label htmlFor={toId}>تا تاریخ صدور</label><DatePicker id={toId} value={to} onChange={setTo} minDate={toPersian(year.startDate)} maxDate={toPersian(year.endDate)} calendar={persian} locale={persianFa} format="YYYY/MM/DD" inputClass={field} containerClassName="w-full" editable={false} /></div>
-        <div className="text-sm font-medium"><label htmlFor={asOfId}>محاسبه مانده تا تاریخ</label><DatePicker id={asOfId} value={asOf} onChange={setAsOf} minDate={toPersian(year.startDate)} calendar={persian} locale={persianFa} format="YYYY/MM/DD" inputClass={field} containerClassName="w-full" editable={false} /></div>
-        {validation && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm leading-7 text-red-700">{validation}</p>}
-        <button className="w-full rounded-lg bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800">نمایش گزارش</button>
-      </form>
-      <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"><h2 className="font-modam text-xl font-bold">نتیجه گزارش</h2>
-        {!current ? <p role="status" className="mt-5 text-sm text-slate-600">در حال دریافت گزارش…</p> : current.error ? <p role="alert" className="mt-5 rounded-lg bg-red-50 p-3 text-sm text-red-700">{current.error} <button type="button" onClick={() => setAttempt((value) => value + 1)} className="font-semibold underline">تلاش دوباره</button></p> : current.data && <div className="mt-5">
-          <p className="text-sm leading-7 text-slate-500">{current.data.fiscalYear.name} · صدور از {showDate(current.data.filters.from)} تا {showDate(current.data.filters.to)} · مانده تا {showDate(current.data.filters.asOf)}</p>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{([["تعداد فاکتورها", money(current.data.totals.count), ""], ["جمع فروش", money(current.data.totals.amount), "ریال"], ["دریافت‌شده", money(current.data.totals.paid), "ریال"], ["مانده دریافتنی", money(current.data.totals.remaining), "ریال"], ["جمع تخفیف", money(current.data.totals.discount), "ریال"], ["جمع مالیات", money(current.data.totals.tax), "ریال"]] as const).map(([label, value, unit]) => <div key={label} className="min-w-0 rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">{label}</p><p className="mt-2 break-words text-lg font-bold text-slate-900">{value} <span className="text-xs font-normal">{unit}</span></p></div>)}</div>
-          <p className="mt-4 text-xs leading-6 text-slate-500">جمع‌ها مربوط به همه نتایج فیلترشده‌اند، نه فقط صفحه فعلی.</p>
-          {current.data.rows.length === 0 ? <p className="mt-4 rounded-xl bg-slate-50 p-5 text-sm text-slate-600">فاکتوری با این شرایط پیدا نشد.</p> : <ul className="mt-4 space-y-3">{current.data.rows.map((row) => <li key={row.id} className="rounded-xl border border-slate-200 p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="break-words font-semibold">{row.customerName} · فاکتور شماره {row.number.toLocaleString("fa-IR")}</h3><p className="mt-2 text-sm text-slate-500">{showDate(row.date)}</p></div><span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">{row.paymentStatus === "paid" ? "تسویه‌شده" : row.paymentStatus === "partial" ? "دریافت جزئی" : "دریافت‌نشده"}</span></div><div className="mt-4 grid gap-2 text-sm leading-7 text-slate-700 sm:grid-cols-3"><p>مبلغ: {money(row.amount)} ریال</p><p>دریافت‌شده: {money(row.paid)} ریال</p><p className="font-semibold">مانده: {money(row.remaining)} ریال</p></div><Link href={`/dashboard/journal#journal-${row.journalEntryId}`} className="mt-3 inline-block text-sm font-semibold text-emerald-700 underline">مشاهده سند حسابداری</Link></li>)}</ul>}
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-3"><button type="button" disabled={filters.page <= 1} onClick={() => setFilters((value) => ({ ...value, page: value.page - 1 }))} className="rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:opacity-40">صفحه قبل</button><span className="text-sm text-slate-600">صفحه {filters.page.toLocaleString("fa-IR")} از {(BigInt(current.data.totals.count) === 0n ? 1n : (BigInt(current.data.totals.count) + BigInt(current.data.pageSize) - 1n) / BigInt(current.data.pageSize)).toLocaleString("fa-IR")}</span><button type="button" disabled={BigInt(filters.page * current.data.pageSize) >= BigInt(current.data.totals.count)} onClick={() => setFilters((value) => ({ ...value, page: value.page + 1 }))} className="rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:opacity-40">صفحه بعد</button></div>
+    <Button id="toggle-sales-filters" variant="outline" aria-expanded={expanded} aria-controls="sales-filters"
+      className="w-full @[34rem]:hidden" onClick={()=>setExpanded(!expanded)}>
+      <SlidersHorizontal size={16}/>{expanded ? "بستن فیلترها" : dirty ? "فیلترهای اعمال‌نشده" : "فیلتر گزارش"}
+    </Button>
+    <form id="sales-filters" className={"hs-panel min-w-0 items-end gap-4 text-sm @[34rem]:grid @[34rem]:grid-cols-2 @[48rem]:grid-cols-3 " + (expanded ? "grid" : "hidden")} onSubmit={e=>{
+      e.preventDefault();
+      const {from,to,asOf} = values;
+      if (!from || !to || !asOf || from<year.startDate || to>year.endDate || from>to || asOf<to)
+        return setError("بازه صدور باید داخل سال مالی باشد و تاریخ گزارش نباید پیش از پایان بازه باشد.");
+      setError(""); setExpanded(false); setFilters(values); setPage(1); refresh();
+    }}>
+      <YearField years={years} value={year.id} change={id=>{
+        setValues({...defaults(years.find(y=>y.id===id)!),customerId:values.customerId,paymentStatus:values.paymentStatus}); setError("");
+      }}/>
+      <label className="grid min-w-0 gap-2">مشتری<Select value={values.customerId} onChange={e=>setValues({...values,customerId:e.target.value})}>
+        <option value="">همه مشتریان</option>{customers.map(c=><option key={c.id} value={c.id}>{c.name}{!c.isActive && " (غیرفعال)"}</option>)}
+      </Select></label>
+      <label className="grid min-w-0 gap-2">وضعیت دریافت<Select id="sales-status" value={values.paymentStatus} onChange={e=>setValues({...values,paymentStatus:e.target.value})}>
+        {Object.entries(statuses).map(([v,label])=><option key={v} value={v}>{label}</option>)}
+      </Select></label>
+      {([["from","از تاریخ صدور"],["to","تا تاریخ صدور"],["asOf","محاسبه مانده تا تاریخ"]] as const).map(([key,title])=>
+        <div key={key} className="grid min-w-0 gap-2">
+          <label htmlFor={"sales-"+key}>{title}</label>
+          <PersianDatePicker id={"sales-"+key} value={values[key]} min={year.startDate} max={key==="asOf"?undefined:year.endDate}
+            onChange={date=>setValues({...values,[key]:date})}/>
+        </div>)}
+      <div className="col-span-full flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-xl text-xs leading-6 text-slate-600">دریافت و ابطال بر اساس تاریخ حسابداری محاسبه می‌شوند. تاریخ محاسبه مانده می‌تواند پس از پایان سال باشد.</p>
+        <Button type="submit">نمایش گزارش</Button>
+      </div>
+      {(error || dirty) && <p role="status" className="col-span-full text-amber-900">{error || "برای اعمال تغییرات، نمایش گزارش را بزنید."}</p>}
+    </form>
+    {status}
+    {report && totals && <>
+      <div className="flex flex-wrap gap-2 text-xs text-slate-600">
+        <span className="rounded-full bg-slate-100 px-3 py-1.5">{customers.find(c=>c.id===filters.customerId)?.name ?? "همه مشتریان"}</span>
+        <span className="rounded-full bg-slate-100 px-3 py-1.5">{statuses[filters.paymentStatus as keyof typeof statuses]}</span>
+        <span className="rounded-full bg-slate-100 px-3 py-1.5">تا {showDate(report.filters.asOf)}</span>
+      </div>
+      <Metrics first={["جمع فروش",totals.amount]} second={["دریافت‌شده",totals.paid]}
+        highlight={["مانده دریافتنی",<>{money(totals.remaining)} ریال</>]}/>
+      <section className="hs-panel space-y-4 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-modam text-lg font-bold">نتیجه گزارش · {money(totals.count)} فاکتور</h2>
+          <strong className="text-emerald-800">{rate===null ? "بدون فروش" : rate.toLocaleString("fa-IR")+"٪ وصول شده"}</strong>
+        </div>
+        <div aria-hidden className="h-2.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-600" style={{width:(rate ?? 0)+"%"}}/></div>
+        <div className="flex flex-wrap justify-between gap-3 text-xs leading-6 text-slate-600">
+          <span>{report.fiscalYear.name} · صدور از {showDate(report.filters.from)} تا {showDate(report.filters.to)} · مانده تا {showDate(report.filters.asOf)}</span>
+          <span>جمع تخفیف {money(totals.discount)} · جمع مالیات {money(totals.tax)} ریال</span>
+        </div>
+        <p className="text-xs text-slate-500">مبالغ به ریال و جمع‌ها برای همه نتایج فیلترشده هستند.</p>
+        <ReportTable rows={report.rows} title="فروش و مطالبات" empty="فاکتوری با این شرایط پیدا نشد." columns={[
+          {title:"مشتری",cell:r=><>{r.customerName}<p className="text-xs text-slate-500">{showDate(r.date)}</p></>},
+          {title:"سند حسابداری",cell:r=><Link className="font-semibold text-emerald-800 underline" href={"/dashboard/journal#journal-"+r.journalEntryId}>فاکتور شماره {r.number.toLocaleString("fa-IR")}</Link>},
+          {title:"مبلغ",cell:r=>money(r.amount)},{title:"دریافت‌شده",cell:r=>money(r.paid)},{title:"مانده",cell:r=>money(r.remaining)},
+          {title:"وضعیت",cell:r=><Badge tone={r.paymentStatus==="paid"?"success":r.paymentStatus==="partial"?"warning":"neutral"}>{statuses[r.paymentStatus]}</Badge>},
+        ]}/>
+        {BigInt(totals.count)>BigInt(report.pageSize) && <div className="flex items-center justify-between">
+          <Button variant="outline" disabled={page<=1} onClick={()=>setPage(page-1)}>قبلی</Button>
+          صفحه {page.toLocaleString("fa-IR")} از {money((BigInt(totals.count)+BigInt(report.pageSize)-1n)/BigInt(report.pageSize))}
+          <Button variant="outline" disabled={BigInt(page*report.pageSize)>=BigInt(totals.count)} onClick={()=>setPage(page+1)}>بعدی</Button>
         </div>}
       </section>
-    </div>
+    </>}
   </>;
 }

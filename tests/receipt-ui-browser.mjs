@@ -104,13 +104,14 @@ export async function testReceiptBrowser({ chromePath, base, cookie, ownerId, or
     await until(`!!document.body && document.body.innerText.includes('نتیجه گزارش') && document.body.innerText.includes('فاکتور شماره')`, "Sales report did not load");
     assert.ok(await evaluate(`document.body.innerText.includes('جمع فروش') && document.body.innerText.includes('مانده دریافتنی') && document.body.innerText.includes('تاریخ حسابداری')`));
     assert.ok(await evaluate(`document.documentElement.scrollWidth <= window.innerWidth + 1`), "Sales report should fit mobile width");
+    await evaluate(`document.querySelector("#toggle-sales-filters").click()`);
     await evaluate(`(() => { const select = Array.from(document.querySelectorAll('select')).find(x => Array.from(x.options).some(o => o.value === 'partial')); select.value = 'partial'; select.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('form button').click(); })()`);
     await until(`document.body.innerText.includes('دریافت جزئی') && document.body.innerText.includes('فاکتور شماره')`, "Partial sales filter did not apply");
     assert.ok(await evaluate(`document.querySelectorAll('input').length >= 3`), "Persian date filters should be present");
     for (const kind of ["trial-balance", "general-ledger", "profit-loss"]) {
       await call("Page.navigate", { url: `${base}/dashboard/reports/${kind}` });
       await until(`!!document.querySelector('form select')`, `${kind} filters did not load`);
-      assert.equal(await evaluate(`Array.from(document.querySelectorAll('button')).some(x => x.innerText === 'دانلود CSV')`), false);
+      if (kind === "general-ledger") assert.equal(await evaluate(`Array.from(document.querySelectorAll('button')).some(x => x.innerText === 'دانلود CSV')`), false);
       if (kind === "general-ledger") await evaluate(`(() => { const select = document.querySelectorAll('form select')[1]; select.value = ${JSON.stringify(cashId)}; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
       await evaluate(`document.querySelector('form button').click()`);
       await until(`Array.from(document.querySelectorAll('button')).some(x => x.innerText === 'دانلود CSV')`, `${kind} report did not load`);

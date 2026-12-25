@@ -1,31 +1,76 @@
 "use client";
 
-import { organizationFetch as fetch } from "@/lib/organization-fetch";
-
-import { useRouter } from "next/navigation";
+import { organizationFetch } from "@/lib/organization-fetch";
+import { Modal } from "@/components/ui/overlays";
+import { Button } from "@/components/ui/primitives";
 import { useState, type FormEvent } from "react";
 
-type Account = { id: string; code: string; name: string; type: string; isActive: boolean };
-const types = [{ value: "ASSET", label: "دارایی" }, { value: "LIABILITY", label: "بدهی" }, { value: "EQUITY", label: "سرمایه" }, { value: "REVENUE", label: "درآمد" }, { value: "EXPENSE", label: "هزینه" }];
-const inputClass = "mt-2 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100";
+export const labels = { ASSET: "دارایی", LIABILITY: "بدهی", EQUITY: "سرمایه", REVENUE: "درآمد", EXPENSE: "هزینه" };
+export type Account = { id: string; code: string; name: string; parentId: string | null; type: keyof typeof labels; isActive: boolean };
+export type Action = { mode: "create"; parent?: Account } | { mode: "edit" | "toggle"; account: Account };
 
-export function AccountForm({ accounts }: { accounts: Account[] }) {
-  const router = useRouter();
-  const [type, setType] = useState("ASSET");
+export function digits(value: string) {
+  return value.replace(/[۰-۹٠-٩]/g, c => String(c.charCodeAt(0) % 16));
+}
+
+export function AccountForm({ action, accounts, close, saved }: {
+  action: Action;
+  accounts: Account[];
+  close: () => void;
+  saved: (message: string) => void;
+}) {
+  const account = action.mode === "create" ? null : action.account;
+  const parent = action.mode === "create" ? action.parent : null;
+  const [type, setType] = useState<string>(parent?.type ?? account?.type ?? "ASSET");
+  const [code, setCode] = useState(account?.code ?? "");
   const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const toggle = action.mode === "toggle";
+  const title = toggle ? (account?.isActive ? "غیرفعال‌کردن حساب" : "فعال‌کردن حساب")
+    : account ? "ویرایش حساب" : parent ? "ایجاد زیرحساب" : "ایجاد حساب";
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    setMessage(""); setPending(true);
+    if (pending) return;
+    const data = new FormData(event.currentTarget);
+    const fields = { code, name: String(data.get("name") ?? "").trim() };
+    const body = toggle ? { isActive: !account?.isActive } : account ? fields
+      : { ...fields, type, parentId: data.get("parentId") || null };
+    setError("");
+    setPending(true);
     try {
-      const response = await fetch("/api/ledger-accounts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: data.get("code"), name: data.get("name"), type, parentId: data.get("parentId") || null }) });
+      const response = await organizationFetch(account ? "/api/ledger-accounts/" + encodeURIComponent(account.id) : "/api/ledger-accounts", {
+        method: account ? "PATCH" : "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+      });
       const result = await response.json();
-      if (!response.ok) { setMessage(result.error || "ایجاد حساب انجام نشد."); return; }
-      form.reset(); setType("ASSET"); router.refresh();
-    } catch { setMessage("ارتباط با سرور برقرار نشد. دوباره تلاش کنید."); }
+      if (!response.ok) { setError(result.error || "ثبت تغییرات انجام نشد."); return; }
+      saved("حساب «" + result.account.name + "» " + (toggle ? (result.account.isActive ? "فعال شد." : "غیرفعال شد.") : account ? "ویرایش شد." : "ایجاد شد."));
+    } catch { setError("ارتباط با سرور برقرار نشد. دوباره تلاش کنید."); }
     finally { setPending(false); }
   }
-  return <form onSubmit={submit} className="mt-5 space-y-4"><label className="block text-sm font-medium">کد حساب<input className={inputClass} name="code" dir="ltr" inputMode="numeric" pattern="[0-9]{1,20}" maxLength={20} required /><span className="mt-1 block text-xs text-slate-500">فقط ارقام انگلیسی، حداکثر ۲۰ رقم</span></label><label className="block text-sm font-medium">نام حساب<input className={inputClass} name="name" minLength={2} maxLength={100} required /></label><label className="block text-sm font-medium">نوع حساب<select className={inputClass} value={type} onChange={(event) => setType(event.target.value)}>{types.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label><label className="block text-sm font-medium">حساب والد<select key={type} name="parentId" className={inputClass}><option value="">بدون والد (حساب اصلی)</option>{accounts.filter((account) => account.isActive && account.type === type).map((account) => <option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}</select></label>{message && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{message}</p>}<button type="submit" disabled={pending} className="w-full rounded-lg bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">{pending ? "در حال ثبت…" : "ایجاد حساب"}</button></form>;
+
+  return <Modal title={title} description={toggle ? "وضعیت حساب را پیش از تأیید بررسی کنید." : account ? "نوع و والد حساب ثابت می‌مانند." : "کد حساب باید در سازمان یکتا باشد."} open onOpenChange={open => { if (!open && !pending) close(); }}>
+    <form className="space-y-5 text-sm" onSubmit={submit}>
+      {toggle && account ? <p className="leading-8">حساب «{account.code} · {account.name}» {account.isActive ? "غیرفعال" : "فعال"} شود؟</p> : <>
+        <label className="block">نام حساب<input name="name" className="hs-field mt-2" defaultValue={account?.name} minLength={2} maxLength={100} required /></label>
+        <label className="block">کد حساب<input name="code" className="hs-field mt-2" dir="ltr" inputMode="numeric" pattern="[0-9]{1,20}" maxLength={20} required value={code} onChange={event => setCode(digits(event.target.value))} />
+          <span className="mt-1 block text-xs text-slate-500">۱ تا ۲۰ رقم فارسی یا انگلیسی</span>
+        </label>
+        {!account && <>
+          <label className="block">نوع حساب<select className="hs-field mt-2" value={type} onChange={event => setType(event.target.value)}>
+            {Object.entries(labels).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
+          </select></label>
+          <label className="block">حساب والد<select key={type} name="parentId" className="hs-field mt-2" defaultValue={parent?.type === type ? parent.id : ""}>
+            <option value="">بدون والد (حساب اصلی)</option>
+            {accounts.filter(a => a.isActive && a.type === type).map(a => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}
+          </select></label>
+        </>}
+      </>}
+      {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-red-800">{error}</p>}
+      <div className="flex gap-3 border-t border-slate-100 pt-4">
+        <Button type="submit" variant={toggle && account?.isActive ? "danger" : "primary"} loading={pending}>{toggle ? "تأیید" : account ? "ذخیره تغییرات" : title}</Button>
+        <Button variant="outline" disabled={pending} onClick={close}>انصراف</Button>
+      </div>
+    </form>
+  </Modal>;
 }

@@ -2,6 +2,9 @@
 
 import { organizationFetch as fetch } from "@/lib/organization-fetch";
 
+import { Button } from "@/components/ui/primitives";
+import { JournalLines } from "../journal/journal-lines";
+import { CloseYearButton } from "./close-year-button";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -16,7 +19,7 @@ type Account = { id: string; code: string; name: string; type: string; balance: 
 type Preview = { fiscalYear: { name: string; endDate: string }; nextYear: { name: string; startDate: string; endDate: string }; equityAccountId: string; sourceJournalCount: number; drafts: { journals: number; transactions: number; invoices: number; payments: number }; accountDetails: { id: string; parties: { purpose: string; party: { name: string } }[] }[]; blockers: string[]; canConfirm: boolean; previewFingerprint: string; calculation: { result: string; balances: Account[]; temporaryLines: Line[]; closingLines: Line[]; openingLines: Line[] } | null };
 type Input = { equityAccountId: string; nextYear: { name: string; startDate: string; endDate: string }; previewFingerprint: string; requestKey: string };
 type Result = { id: string; targetYear: { id: string; name: string }; result: string; entries: { temporary: { id: string; number: number } | null; permanent: { id: string; number: number } | null; opening: { id: string; number: number } | null } };
-const field = "mt-2 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100";
+const field = "hs-field mt-2";
 const persianDate = (value: string) => new DateObject({ date: value, format: "YYYY-MM-DD", calendar: gregorian, locale: gregorianEn }).convert(persian, persianFa);
 const dateFormat = (value: string) => new Intl.DateTimeFormat("fa-IR", { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`));
 const money = (value: string) => BigInt(value).toLocaleString("fa-IR");
@@ -101,17 +104,57 @@ export function ClosingPanel({ year, accounts, storageKey }: { year: { id: strin
   }
   const accountsById = new Map(preview?.calculation?.balances.map((account) => [account.id, account]) ?? []);
   function renderLines(title: string, lines: Line[]) {
-    const debit = lines.reduce((sum, line) => sum + BigInt(line.debit), 0n);
-    const credit = lines.reduce((sum, line) => sum + BigInt(line.credit), 0n);
-    return <section className="rounded-xl border border-slate-200 bg-white p-3"><h5 className="font-semibold text-slate-900">{title}</h5>{!lines.length ? <p className="mt-2 text-sm text-slate-500">مانده‌ای برای ثبت سند وجود ندارد.</p> : <><ul className="mt-3 space-y-2">{lines.map((line) => { const account = accountsById.get(line.accountId); return <li key={line.accountId} className="rounded-lg bg-slate-50 p-3 text-sm leading-7"><p className="break-words">{account ? `${account.code} — ${account.name}` : line.accountId}</p><p className="text-slate-600">بدهکار: {money(line.debit)} · بستانکار: {money(line.credit)} ریال</p></li>; })}</ul><p className="mt-3 text-sm font-semibold leading-7 text-slate-700">جمع بدهکار: {debit.toLocaleString("fa-IR")} · جمع بستانکار: {credit.toLocaleString("fa-IR")} ریال</p></>}</section>;
+    return <details className="rounded-xl border border-slate-200 bg-white p-4">
+      <summary className="cursor-pointer font-semibold">{title} · {lines.length.toLocaleString("fa-IR")} ردیف</summary>
+      {!lines.length ? <p className="mt-3 text-slate-500">مانده‌ای برای ثبت سند وجود ندارد.</p> :
+        <div className="mt-4"><JournalLines lines={lines.map(line => ({
+          ...line, id: line.accountId, description: null,
+          account: accountsById.get(line.accountId) ?? accounts.find(a => a.id === line.accountId) ?? {code:"",name:line.accountId},
+        }))} /></div>}
+    </details>;
   }
-  return <div className="mt-4 border-t border-slate-100 pt-4">
-    {result && <ClosingResult closing={result} />}
-    {!ready ? <p className="text-sm text-slate-500">در حال آماده‌سازی…</p> : storageProblem ? <p role="alert" className="text-sm leading-7 text-red-700">دسترسی به اطلاعات درخواست قبلی ممکن نیست. وضعیت سال و اختتامیه را بررسی کنید و سپس مشکل حافظه مرورگر را رفع کنید.</p> : recovery ? <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm leading-7 text-amber-950"><p className="font-semibold">{pending ? "در حال بررسی درخواست اختتامیه" : "درخواست اختتامیه با نتیجه نامشخص"}</p><p className="mt-2">ابتدا وضعیت سال و سندها را بررسی کنید. بررسی دوباره با همان شناسه انجام می‌شود.</p><button type="button" disabled={pending} onClick={() => void send(recovery, true)} className="mt-3 rounded-lg bg-amber-800 px-4 py-2 font-semibold text-white disabled:opacity-50">{pending ? "در حال بررسی…" : "بررسی دوباره همین درخواست"}</button><Link href="/dashboard/journal" className="mr-3 font-semibold underline">مشاهده اسناد</Link></div> : !open ? <button type="button" onClick={() => setOpen(true)} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800">اختتامیه و انتقال مانده</button> : <div className="space-y-4 rounded-xl border border-emerald-200 bg-emerald-50/30 p-4">
-      <div><h4 className="font-semibold text-slate-900">اختتامیه «{year.name}»</h4><p className="mt-2 text-sm leading-7 text-slate-600">سال فعلی بسته و سال جدید ایجاد می‌شود. سندهای حسابداری پس از تأیید نهایی ثبت می‌شوند؛ بازگشایی خودکار سال بسته فعلاً وجود ندارد.</p></div>
-      <form onSubmit={prepare} className="space-y-3"><label className="block text-sm font-medium">نام سال مالی جدید<input className={field} value={name} onChange={(event) => { setName(event.target.value); setPreview(null); }} maxLength={100} disabled={pending} placeholder="نام سال مالی جدید" /></label><label className="block text-sm font-medium">حساب نتیجه دوره<select value={equity} onChange={(event) => { setEquity(event.target.value); setPreview(null); }} disabled={pending} className={field}><option value="">انتخاب حساب سرمایه</option>{accounts.map((account) => <option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}</select></label>{!accounts.length && <p className="text-sm leading-7 text-amber-800">حساب سرمایه فعال و بدون زیرحساب وجود ندارد. آن را در <Link href="/dashboard/accounts" className="underline">کدینگ حساب‌ها</Link> ایجاد کنید.</p>}<p className="text-sm text-slate-700">شروع سال جدید: {dateFormat(startDate)}، روز بعد از پایان سال فعلی</p><div className="text-sm font-medium"><label htmlFor={endId}>پایان سال مالی جدید</label><DatePicker id={endId} value={endDate} onChange={(value) => { setEndDate(value); setPreview(null); }} minDate={persianDate(nextDate(startDate))} calendar={persian} locale={persianFa} format="YYYY/MM/DD" inputClass={field} containerClassName="w-full" editable={false} placeholder="انتخاب تاریخ پایان شمسی" disabled={pending} /></div><div className="flex flex-wrap gap-2"><button type="submit" disabled={pending} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{pending ? "در حال دریافت…" : "دریافت پیش‌نمایش"}</button><button type="button" disabled={pending} onClick={() => { setOpen(false); setPreview(null); setError(""); }} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm">انصراف</button></div></form>
-      {preview && <div className="space-y-4 border-t border-emerald-200 pt-4"><div><h4 className="font-semibold text-slate-900">پیش‌نمایش اختتامیه</h4><p className="mt-2 text-sm leading-7 text-slate-600">{preview.sourceJournalCount.toLocaleString("fa-IR")} سند نهایی بررسی شد. مقصد: {preview.nextYear.name}، از {dateFormat(preview.nextYear.startDate)} تا {dateFormat(preview.nextYear.endDate)}.</p><p className="text-sm leading-7 text-slate-600">پیش‌نویس‌ها: سند {preview.drafts.journals.toLocaleString("fa-IR")}، درآمد و هزینه {preview.drafts.transactions.toLocaleString("fa-IR")}، فاکتور {preview.drafts.invoices.toLocaleString("fa-IR")}، دریافت و پرداخت {preview.drafts.payments.toLocaleString("fa-IR")}.</p></div>{preview.blockers.length > 0 && <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm leading-7 text-red-800"><p className="font-semibold">مواردی که مانع ثبت هستند:</p><ul className="list-inside list-disc">{preview.blockers.map((blocker, index) => <li key={index}>{blocker}</li>)}</ul></div>}{preview.calculation && <><p className="rounded-lg bg-white p-3 text-sm font-semibold">نتیجه دوره: {money(preview.calculation.result)} ریال</p>{renderLines("بستن حساب‌های موقت", preview.calculation.temporaryLines)}{renderLines("اختتامیه حساب‌های دائمی", preview.calculation.closingLines)}{renderLines("افتتاحیه سال جدید", preview.calculation.openingLines)}<details className="rounded-lg bg-white p-3 text-sm"><summary className="cursor-pointer font-semibold">مانده حساب‌ها پیش از اختتامیه</summary><ul className="mt-3 space-y-2">{preview.calculation.balances.map((account) => <li key={account.id} className="break-words leading-7">{account.code} — {account.name}: {money(account.balance)} ریال {preview.accountDetails.find((item) => item.id === account.id)?.parties.map((item) => ` · ${item.party.name} (${item.purpose === "RECEIVABLE" ? "دریافتنی" : "پرداختنی"})`).join("")}</li>)}</ul></details></>}{preview.canConfirm && <div className="rounded-xl border border-amber-300 bg-amber-50 p-4"><p className="text-sm font-semibold text-amber-950">با تأیید، سال بسته، مانده‌ها منتقل و سندهای نمایش‌داده‌شده ثبت نهایی می‌شوند.</p><button type="button" disabled={pending} onClick={confirm} className="mt-3 rounded-lg bg-amber-800 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{pending ? "در حال ثبت…" : "تأیید نهایی اختتامیه و انتقال"}</button></div>}</div>}
+  if (result) return <ClosingResult closing={result} />;
+  return <div className="border-t border-slate-100 pt-5">
+    {!ready ? <p className="text-sm text-slate-500">در حال آماده‌سازی…</p> : storageProblem ? <p role="alert" className="text-sm leading-7 text-red-700">دسترسی به اطلاعات درخواست قبلی ممکن نیست. وضعیت سال و اختتامیه را بررسی کنید و سپس مشکل حافظه مرورگر را رفع کنید.</p> : recovery ? <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm leading-7 text-amber-950"><p className="font-semibold">{pending ? "در حال بررسی درخواست اختتامیه" : "درخواست اختتامیه با نتیجه نامشخص"}</p><p className="mt-2">ابتدا وضعیت سال و سندها را بررسی کنید. بررسی دوباره با همان شناسه انجام می‌شود.</p><button type="button" disabled={pending} onClick={() => void send(recovery, true)} className="mt-3 rounded-lg bg-amber-800 px-4 py-2 font-semibold text-white disabled:opacity-50">{pending ? "در حال بررسی…" : "بررسی دوباره همین درخواست"}</button><Link href="/dashboard/journal" className="mr-3 font-semibold underline">مشاهده اسناد</Link></div> : !open ?
+      <div className="flex items-center justify-between gap-3">
+        <Button onClick={() => setOpen(true)}>اختتامیه و انتقال مانده</Button>
+        <CloseYearButton id={year.id} name={year.name} />
+      </div> : <div className="space-y-5">
+      <div>
+        <h4 className="font-bold">۱ · اختتامیه «{year.name}»</h4>
+        <p className="mt-2 text-slate-600">ابتدا مشخصات سال بعد را وارد کنید. دریافت پیش‌نمایش تغییری در حساب‌ها ایجاد نمی‌کند.</p>
+      </div>
+      <form onSubmit={prepare} className="space-y-4">
+        <div className="grid grid-cols-2 gap-4">
+          <label>نام سال مالی جدید<input className={field} value={name} onChange={event => { setName(event.target.value); setPreview(null); }} maxLength={100} disabled={pending} placeholder="نام سال مالی جدید" /></label>
+          <label>حساب نتیجه دوره<select value={equity} onChange={event => { setEquity(event.target.value); setPreview(null); }} disabled={pending} className={field}>
+            <option value="">انتخاب حساب سرمایه</option>
+            {accounts.map(account => <option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}
+          </select></label>
+          <div>شروع سال جدید
+            <p className="mt-2 rounded-xl bg-slate-50 p-3">{dateFormat(startDate)} · روز بعد از پایان سال فعلی</p>
+          </div>
+          <div><label className="block" htmlFor={endId}>پایان سال مالی جدید</label>
+            <DatePicker id={endId} value={endDate} onChange={value => { setEndDate(value); setPreview(null); }} minDate={persianDate(nextDate(startDate))} calendar={persian} locale={persianFa} format="YYYY/MM/DD" inputClass={field} containerClassName="w-full" editable={false} placeholder="انتخاب تاریخ پایان شمسی" disabled={pending} />
+          </div>
+        </div>
+        {!accounts.length && <p className="rounded-xl bg-amber-50 p-3 text-amber-900">حساب سرمایهٔ فعال، بدون زیرحساب و بدون اتصال به شخص لازم است. <Link className="underline" href="/dashboard/accounts">کدینگ حساب‌ها</Link></p>}
+        <div className="flex gap-3">
+          <Button type="submit" disabled={!accounts.length} loading={pending}>دریافت پیش‌نمایش</Button>
+          <Button variant="outline" disabled={pending} onClick={() => { setOpen(false); setPreview(null); setError(""); }}>انصراف</Button>
+        </div>
+      </form>
+      {preview && <div className="space-y-4 border-t border-emerald-200 pt-5"><div><h4 className="font-semibold text-slate-900">۲ · پیش‌نمایش اختتامیه</h4><p className="mt-2 text-sm leading-7 text-slate-600">{preview.sourceJournalCount.toLocaleString("fa-IR")} سند نهایی بررسی شد. مقصد: {preview.nextYear.name}، از {dateFormat(preview.nextYear.startDate)} تا {dateFormat(preview.nextYear.endDate)}.</p><p className="text-sm leading-7 text-slate-600">پیش‌نویس‌ها: سند {preview.drafts.journals.toLocaleString("fa-IR")}، درآمد و هزینه {preview.drafts.transactions.toLocaleString("fa-IR")}، فاکتور {preview.drafts.invoices.toLocaleString("fa-IR")}، دریافت و پرداخت {preview.drafts.payments.toLocaleString("fa-IR")}.</p></div>{preview.blockers.length > 0 && <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm leading-7 text-red-800"><p className="font-semibold">مواردی که مانع ثبت هستند:</p><ul className="list-inside list-disc">{preview.blockers.map((blocker, index) => <li key={index}>{blocker}</li>)}</ul></div>}{preview.calculation && <><p className="rounded-lg bg-white p-3 text-sm font-semibold">نتیجه دوره · {money(preview.calculation.result)} ریال</p>{renderLines("بستن حساب‌های موقت", preview.calculation.temporaryLines)}{renderLines("اختتامیه حساب‌های دائمی", preview.calculation.closingLines)}{renderLines("افتتاحیه سال جدید", preview.calculation.openingLines)}<details className="rounded-lg bg-white p-3 text-sm"><summary className="cursor-pointer font-semibold">مانده حساب‌ها پیش از اختتامیه</summary><ul className="mt-3 space-y-2">{preview.calculation.balances.map((account) => <li key={account.id} className="break-words leading-7">{account.code} — {account.name}: {money(account.balance)} ریال {preview.accountDetails.find((item) => item.id === account.id)?.parties.map((item) => ` · ${item.party.name} (${item.purpose === "RECEIVABLE" ? "دریافتنی" : "پرداختنی"})`).join("")}</li>)}</ul></details></>}
+        {preview.canConfirm && <div className="space-y-3 rounded-xl bg-amber-50 p-4 text-amber-950">
+          <h4 className="font-bold">۳ · تأیید انتقال به «{preview.nextYear.name}»</h4>
+          <p>با تأیید، «{year.name}» بسته می‌شود، سال جدید ایجاد می‌شود و اسناد پیش‌نمایش ثبت نهایی می‌شوند. امکان بازگشایی سال بسته وجود ندارد.</p>
+          <div className="flex gap-3">
+            <Button disabled={pending} onClick={confirm}>تأیید نهایی اختتامیه و انتقال</Button>
+            <Button variant="outline" disabled={pending} onClick={() => setPreview(null)}>بازگشت به تنظیمات</Button>
+          </div>
+        </div>}
+      </div>}
     </div>}
-    {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm leading-7 text-red-700">{error}</p>}
+    {error && <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-red-700">{error}</p>}
   </div>;
 }

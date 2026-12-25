@@ -10,7 +10,7 @@ import gregorianEn from "react-date-object/locales/gregorian_en";
 
 type Year = { id: string; name: string; status: "OPEN" | "CLOSED" };
 type Filters = { fiscalYearId?: string; status?: string; from?: string; to?: string; q?: string };
-const field = "mt-2 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100";
+const field = "hs-field mt-2";
 const toPersian = (value?: string) => value ? new DateObject({ date: value, format: "YYYY-MM-DD", calendar: gregorian, locale: gregorianEn }).convert(persian, persianFa) : null;
 const toIso = (value: DateObject) => new DateObject(value).convert(gregorian, gregorianEn).format("YYYY-MM-DD");
 const latinDigits = (value: string) => value.replace(/[۰-۹٠-٩]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".includes(digit) ? "۰۱۲۳۴۵۶۷۸۹".indexOf(digit) : "٠١٢٣٤٥٦٧٨٩".indexOf(digit)));
@@ -37,8 +37,8 @@ export function JournalFilters({ years, initial }: { years: Year[]; initial: Fil
     setError(""); router.push(`/dashboard/journal?${params}`);
   }
   function reset() { setYear(""); setStatus(""); setQuery(""); setFrom(null); setTo(null); setError(""); router.push("/dashboard/journal"); }
-  return <form onSubmit={submit} className="mt-5 space-y-4 rounded-xl bg-slate-50 p-4" aria-label="جست‌وجو و فیلتر اسناد">
-    <div className="grid gap-3 sm:grid-cols-2">
+  return <form onSubmit={submit} className="hs-panel space-y-4 text-sm" aria-label="جست‌وجو و فیلتر اسناد">
+    <div className="grid grid-cols-[1.4fr_repeat(4,minmax(0,1fr))] gap-3 [&>*]:min-w-0">
       <label className="text-sm font-medium">شرح یا شماره سند<input value={query} onChange={(event) => setQuery(event.target.value)} maxLength={100} className={field} placeholder="جست‌وجو در اسناد" /></label>
       <label className="text-sm font-medium">سال مالی<select value={year} onChange={(event) => setYear(event.target.value)} className={field}><option value="">همه سال‌ها</option>{years.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.status === "OPEN" ? "باز" : "بسته"}</option>)}</select></label>
       <label className="text-sm font-medium">وضعیت<select value={status} onChange={(event) => setStatus(event.target.value)} className={field}><option value="">همه وضعیت‌ها</option><option value="DRAFT">پیش‌نویس</option><option value="POSTED">ثبت‌شده</option></select></label>

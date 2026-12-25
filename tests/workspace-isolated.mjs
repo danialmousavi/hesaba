@@ -451,6 +451,53 @@ async function testWorkflow(chromePath, base) {
     assert.equal(paid.sum,"800");
     assert.equal(paid.payments[0].purchases[0].amount,"660");
     console.log("Receipts, supplier payments and purchase allocations passed");
+    async function reportPage(name, ready) {
+      await call("Page.navigate",{url:base+"/dashboard/reports/"+name});
+      await until("location.pathname.endsWith('/"+name+"') && !!document.body && ("+ready+")",name);
+    }
+    const fits = async () => assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"),"mobile report overflow");
+    const has = text => "document.body.innerText.includes('" + text + "')";
+    await reportPage("sales",has("۱۰۰٪ وصول شده"));
+    await fits();
+    await snapshot("sales-report");
+    await click("#toggle-sales-filters");
+    await choose("#sales-status");
+    await press("نمایش گزارش");
+    await until(has("فاکتوری با این شرایط پیدا نشد"),"unpaid filter");
+    await reportPage("party-balances",has("سارا احمدی"));
+    await evaluate("[...document.querySelectorAll('h3')].find(x=>x.textContent==='سارا احمدی').closest('li').querySelector('button').click()");
+    await until(has("مانده تا پایان سال"),"invoice balances");
+    await fits();
+    await reportPage("trial-balance",has("تراز است"));
+    await choose("#closing-filter");
+    await until(has("تراز پیش از اختتامیه"),"before closing");
+    await fits();
+    await snapshot("trial");
+    await evaluate(`(() => {
+      const original = window.fetch;
+      window.fetch = async (url,options) => {
+        const response = await original(url,options);
+        if(String(url).includes('/csv?')) {
+          window.csvValid = response.ok && response.headers.get('content-type').includes('text/csv') &&
+            new URL(url,location.origin).searchParams.get('beforeClosing')==='true' && (await response.clone().text()).length>10;
+        }
+        return response;
+      };
+      document.addEventListener("click", e => { if(e.target instanceof HTMLAnchorElement && e.target.download) e.preventDefault(); },true);
+    })()`);
+    await press("دانلود CSV");
+    await until("window.csvValid","trial CSV");
+    await reportPage("general-ledger",has("حساب را انتخاب کنید"));
+    await new Promise(resolve=>setTimeout(resolve,500));
+    await choose("#ledger-account");
+    await until(has("جمع گردش و ماندهٔ پایان"),"ledger");
+    await fits();
+    await reportPage("profit-loss",has("خالص هزینه"));
+    await fits();
+    await size(1366);
+    await until("document.querySelector('table')?.offsetWidth > 0","desktop report");
+    await snapshot("profit");
+    console.log("Five reports, mobile layout, filters and trial CSV passed");
   } finally {
     socket?.close();
     if (chrome.exitCode === null) { chrome.kill(); await new Promise((resolve) => { chrome.once("exit", resolve); setTimeout(resolve, 3000); }); }

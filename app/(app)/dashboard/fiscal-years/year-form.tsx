@@ -4,40 +4,59 @@ import { organizationFetch as fetch } from "@/lib/organization-fetch";
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import DatePicker, { DateObject } from "react-multi-date-picker";
+import { PersianDatePicker } from '@/components/ui/fields';
+import { Button } from '@/components/ui/primitives';
+import { DateObject } from "react-multi-date-picker";
 import persian from "react-date-object/calendars/persian";
 import gregorian from "react-date-object/calendars/gregorian";
 import persianFa from "react-date-object/locales/persian_fa";
 import gregorianEn from "react-date-object/locales/gregorian_en";
 
-export function FiscalYearForm() {
+const iso = (date: DateObject) => new DateObject(date).convert(gregorian, gregorianEn).format("YYYY-MM-DD");
+
+export function FiscalYearForm({today,next}:{today:string;next:string|null}) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
-  const [startDate, setStartDate] = useState<DateObject | null>(null);
-  const [endDate, setEndDate] = useState<DateObject | null>(null);
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const data = new FormData(form);
+  const [name, setName] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  function suggest() {
+    const start = new DateObject({date:next ?? today, format:"YYYY-MM-DD", calendar:gregorian,locale:gregorianEn}).convert(persian,persianFa);
+    if (!next) start.setDay(1).setMonth(1);
+    setStartDate(iso(start));
+    setName("سال مالی " + start.format("YYYY"));
+    setEndDate(iso(start.add(1,"year").subtract(1,"day")));
     setMessage("");
-    if (!startDate || !endDate || !startDate.isValid || !endDate.isValid) {
-      setMessage("تاریخ شروع و پایان را انتخاب کنید.");
+  }
+  async function submit(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!startDate || !endDate || endDate <= startDate) {
+      setMessage("هر دو تاریخ را انتخاب کنید. پایان سال باید بعد از شروع باشد.");
       return;
     }
-    setPending(true);
+    setMessage(""); setPending(true);
     try {
-      const toIso = (value: DateObject) => new DateObject(value).convert(gregorian, gregorianEn).format("YYYY-MM-DD");
-      const response = await fetch("/api/fiscal-years", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: data.get("name"), startDate: toIso(startDate), endDate: toIso(endDate) }) });
+      const response = await fetch("/api/fiscal-years", { method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify({name:name.trim(),startDate,endDate}) });
       const result = await response.json();
       if (!response.ok) { setMessage(result.error || "ثبت سال مالی انجام نشد."); return; }
-      form.reset();
-      setStartDate(null);
-      setEndDate(null);
       router.refresh();
     } catch { setMessage("ارتباط با سرور برقرار نشد. دوباره تلاش کنید."); }
     finally { setPending(false); }
   }
-  const inputClass = "mt-2 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100";
-  return <form onSubmit={submit} className="mt-5 space-y-4"><p className="text-xs leading-6 text-slate-500">تاریخ شروع و پایان را از تقویم شمسی انتخاب کنید.</p><label className="block text-sm font-medium">نام سال مالی<input className={inputClass} name="name" placeholder="مثلاً سال مالی ۱۴۰۵" minLength={2} maxLength={100} required /></label><div className="text-sm font-medium"><label htmlFor="fiscal-start">تاریخ شروع</label><DatePicker id="fiscal-start" value={startDate} onChange={setStartDate} calendar={persian} locale={persianFa} format="YYYY/MM/DD" inputClass={inputClass} containerClassName="w-full" placeholder="انتخاب تاریخ شروع" editable={false} /></div><div className="text-sm font-medium"><label htmlFor="fiscal-end">تاریخ پایان</label><DatePicker id="fiscal-end" value={endDate} onChange={setEndDate} calendar={persian} locale={persianFa} format="YYYY/MM/DD" inputClass={inputClass} containerClassName="w-full" placeholder="انتخاب تاریخ پایان" editable={false} /></div>{message && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{message}</p>}<button disabled={pending} className="w-full rounded-lg bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">{pending ? "در حال ثبت…" : "ایجاد سال مالی"}</button></form>;
+  return <form className="hs-panel space-y-5 p-6" onSubmit={submit}>
+    <div className="flex items-center justify-between">
+      <h2 className="text-lg font-bold">ایجاد سال مالی</h2>
+      <Button variant="outline" onClick={suggest} disabled={pending}>{next ? "پیشنهاد دورهٔ بعدی" : "پیشنهاد سال شمسی جاری"}</Button>
+    </div>
+    <div className="grid grid-cols-3 gap-4">
+      <label>نام سال مالی<input className="hs-field mt-2" value={name} onChange={e=>setName(e.target.value)} name="name" minLength={2} maxLength={100} placeholder="مثلاً سال مالی ۱۴۰۵" required /></label>
+      <div><label className="mb-2 block" htmlFor="fiscal-start">تاریخ شروع</label>
+        <PersianDatePicker id="fiscal-start" value={startDate} onChange={setStartDate} placeholder="انتخاب تاریخ شروع" /></div>
+      <div><label className="mb-2 block" htmlFor="fiscal-end">تاریخ پایان</label>
+        <PersianDatePicker id="fiscal-end" value={endDate} onChange={setEndDate} min={startDate} placeholder="انتخاب تاریخ پایان" /></div>
+    </div>
+    {message && <p role="alert" className="text-red-700">{message}</p>}
+    <Button type="submit" loading={pending}>ایجاد سال مالی</Button>
+  </form>;
 }

@@ -68,3 +68,86 @@ textarea {
 .font-modam {
   font-family: var(--font-modam), Tahoma, Arial, sans-serif !important;
 }
+
+/* Keep native form semantics for single-choice dropdowns. */
+select:not([multiple], [size]:not([size="1"])) {
+  appearance: none;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding-inline-end: 2.5rem;
+  border-radius: .75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23475569' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 8 5 5 5-5'/%3E%3C/svg%3E");
+  background-position: left .75rem center;
+  background-repeat: no-repeat;
+  background-size: 1.125rem;
+
+  &:dir(ltr) { background-position: right .75rem center; }
+  &:enabled { cursor: pointer; }
+  &:disabled { cursor: not-allowed; background-color: var(--color-slate-100); }
+  &:enabled:hover:not(:focus, [aria-invalid="true"]) { border-color: var(--color-slate-400); }
+  &:focus:not([aria-invalid="true"]) {
+    border-color: var(--color-brand);
+    box-shadow: 0 0 0 3px var(--color-emerald-100);
+  }
+}
+
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  select:not([multiple], [size]:not([size="1"])) {
+    &, &::picker(select) { appearance: base-select; }
+    &::picker-icon { display: none; }
+    &:open {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23047857' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 5-5 5 5'/%3E%3C/svg%3E");
+    }
+    &::picker(select) {
+      font: inherit;
+      font-weight: 400;
+      color: var(--color-ink);
+      background: var(--color-surface);
+      border: 1px solid var(--color-slate-200);
+      border-radius: .875rem;
+      box-shadow: 0 12px 32px rgb(15 23 42 / 14%), 0 2px 6px rgb(15 23 42 / 6%);
+      padding: .375rem;
+      margin-block: .375rem;
+      max-block-size: min(21rem, 45vh);
+      max-inline-size: min(90vw, max(28rem, anchor-size(width)));
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: var(--color-slate-300) transparent;
+    }
+    & option {
+      display: flex;
+      align-items: center;
+      gap: .75rem;
+      padding: .625rem .75rem;
+      border-radius: .55rem;
+      line-height: 1.6;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      cursor: pointer;
+    }
+    & option:checked {
+      color: var(--color-emerald-800);
+      background: var(--color-emerald-50);
+      font-weight: 700;
+    }
+    & option::checkmark {
+      order: 1;
+      margin-inline-start: auto;
+      color: var(--color-emerald-700);
+    }
+    & option:enabled:hover { background: var(--color-slate-100); }
+    & option:focus-visible { outline: 2px solid var(--color-brand); outline-offset: -2px; }
+    & option:disabled { color: var(--color-slate-400); cursor: not-allowed; }
+  }
+}
+
+@media (forced-colors: active) {
+  select:not([multiple], [size]:not([size="1"])) {
+    appearance: auto;
+    background-image: none;
+    &::picker(select) { appearance: auto; }
+  }
+}

@@ -2,10 +2,13 @@
 
 import { organizationFetch as fetch } from "@/lib/organization-fetch";
 
+import { Button } from "@/components/ui/primitives";
+import { Modal } from "@/components/ui/overlays";
+import { JournalLines, type JournalLine } from "./journal-lines";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-export function PostJournalButton({ id, number }: { id: string; number: number }) {
+export function PostJournalButton({ id, number, lines, description }: { id: string; number: number; lines:JournalLine[]; description:string }) {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState(false);
@@ -17,8 +20,17 @@ export function PostJournalButton({ id, number }: { id: string; number: number }
       const data = await response.json();
       if (!response.ok) { setError(data.error || "ثبت نهایی انجام نشد."); return; }
       setConfirming(false); router.refresh();
-    } catch { setError("ارتباط با سرور برقرار نشد. دوباره تلاش کنید."); }
+    } catch { setError("نتیجه نامشخص است. پیش از تلاش دوباره وضعیت سند را بررسی کنید."); }
     finally { setPending(false); }
   }
-  return <div className="mt-4 border-t border-slate-100 pt-4">{!confirming ? <button type="button" onClick={() => setConfirming(true)} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800">ثبت نهایی سند</button> : <div className="rounded-xl border border-amber-200 bg-amber-50 p-4"><p className="text-sm font-semibold text-amber-950">سند شمارهٔ {number} ثبت نهایی شود؟</p><p className="mt-2 text-sm leading-7 text-amber-900">پیش از تأیید، ردیف‌ها را بررسی کنید. برای اسناد مستقل، پس از ثبت امکان تهیهٔ پیش‌نویس برگشتی وجود دارد.</p><div className="mt-4 flex flex-wrap gap-2"><button type="button" disabled={pending} onClick={post} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{pending ? "در حال ثبت…" : "تأیید ثبت نهایی"}</button><button type="button" disabled={pending} onClick={() => { setConfirming(false); setError(""); }} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm">انصراف</button></div></div>}{error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}</div>;
+
+  return <Modal title={"پیش‌نمایش سند " + number.toLocaleString("fa-IR")} description={description}
+    open={confirming} onOpenChange={v=>{if (!pending) {setConfirming(v);setError("");}}}
+    trigger={<Button>ثبت نهایی سند</Button>}>
+    <JournalLines lines={lines}/>
+    <p className="mb-4 text-sm leading-7">با تأیید، سند در گزارش‌ها محاسبه می‌شود و دیگر قابل ویرایش نیست.</p>
+    {error && <p role="alert" className="mb-3 text-sm text-red-800">{error}</p>}
+    <div className="flex gap-2"><Button loading={pending} onClick={post}>تأیید ثبت نهایی</Button>
+      <Button variant="outline" disabled={pending} onClick={()=>setConfirming(false)}>انصراف</Button></div>
+  </Modal>;
 }

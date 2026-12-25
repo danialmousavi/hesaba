@@ -2,6 +2,8 @@
 
 import { organizationFetch as fetch } from "@/lib/organization-fetch";
 
+import { Download } from "lucide-react";
+import { Button } from "@/components/ui/primitives";
 import { useState } from "react";
 
 export function CsvDownload({ url, filename }: { url: string; filename: string }) {
@@ -39,7 +41,7 @@ export function CsvDownload({ url, filename }: { url: string; filename: string }
   }
 
   return <div className="flex flex-wrap items-center gap-3">
-    <button type="button" onClick={download} disabled={pending} className="rounded-lg border border-emerald-700 bg-white px-4 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-50 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2 disabled:opacity-60">{pending ? "در حال آماده‌سازی…" : "دانلود CSV"}</button>
+    <Button variant="outline" loading={pending} onClick={download}><Download size={16}/>دانلود CSV</Button>
     <span className="text-xs text-slate-500">فایل با اطلاعات لحظه دانلود ساخته می‌شود.</span>
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
   </div>;
