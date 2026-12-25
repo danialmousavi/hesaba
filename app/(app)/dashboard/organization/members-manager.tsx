@@ -1,16 +1,20 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { Users, UserPlus, UserMinus } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Badge, Button, Input, Select } from "@/components/ui/primitives";
+import { Modal } from "@/components/ui/overlays";
+import { SettingsFeedback } from "../settings-feedback";
 import { organizationFetch as fetch } from "@/lib/organization-fetch";
 
 type Role = "ADMIN" | "ACCOUNTANT" | "VIEWER";
 type Member = { id: string; userId: string; role: Role; createdAt: string; user: { name: string; email: string } };
 const roles: Record<Role, string> = { ADMIN: "مدیر", ACCOUNTANT: "حسابدار", VIEWER: "مشاهده‌گر" };
-const input = "mt-2 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100";
-const primary = "rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60";
-const secondary = "rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60";
 
 export function MembersManager({ currentUserId }: { currentUserId: string }) {
+  const router = useRouter();
+  const [changing,setChanging] = useState<{member:Member; role:Role} | null>(null);
   const [result, setResult] = useState<{ members: Member[] } | null>(null);
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -56,6 +60,8 @@ export function MembersManager({ currentUserId }: { currentUserId: string }) {
       const response = await fetch(`/api/organization/members/${encodeURIComponent(member.id)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ role }) });
       const body = await response.json();
       if (!response.ok) { setError(body.error || "تغییر نقش انجام نشد."); return; }
+      setChanging(null);
+      if (member.userId === currentUserId) router.refresh();
       setMessage(body.unchanged ? "نقش عضو تغییری نکرد." : `نقش «${body.member.user.name}» ذخیره شد.`); setRevision((value) => value + 1);
     } catch { setError("ارتباط با سرور برقرار نشد. دوباره تلاش کنید."); }
     finally { setPending(null); }
@@ -68,21 +74,58 @@ export function MembersManager({ currentUserId }: { currentUserId: string }) {
       const response = await fetch(`/api/organization/members/${encodeURIComponent(removing.id)}`, { method: "DELETE" });
       const body = await response.json();
       if (!response.ok) { setError(body.error || "حذف دسترسی انجام نشد."); return; }
+      if (removing.userId === currentUserId) router.refresh();
       setMessage(`دسترسی «${removing.user.name}» حذف شد.`); setRemoving(null); setRevision((value) => value + 1);
     } catch { setError("ارتباط با سرور برقرار نشد. دوباره تلاش کنید."); }
     finally { setPending(null); }
   }
 
-  return <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8">
-    <div><p className="text-sm font-medium text-emerald-700">مدیریت دسترسی</p><h2 className="mt-2 font-modam text-2xl font-bold">اعضای سازمان</h2><p className="mt-2 text-sm leading-7 text-slate-600">فقط حساب‌هایی که پیش‌تر ثبت‌نام کرده‌اند با ایمیل به سازمان افزوده می‌شوند.</p></div>
-    <form onSubmit={add} className="mt-6 grid items-end gap-4 rounded-xl bg-slate-50 p-4 md:grid-cols-[minmax(0,1fr)_180px_auto]">
-      <label className="block text-sm font-medium">ایمیل عضو<input name="email" type="email" required maxLength={320} dir="ltr" placeholder="name@example.com" className={input} /></label>
-      <label className="block text-sm font-medium">نقش<select name="role" defaultValue="VIEWER" className={input}>{Object.entries(roles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-      <button disabled={pending !== null} className={primary}>{pending === "add" ? "در حال افزودن…" : "افزودن عضو"}</button>
+  const options = Object.entries(roles).map(([value,label]) => <option key={value} value={value}>{label}</option>);
+  const busy = pending !== null || loading;
+  const target = removing ?? changing?.member;
+  const onlyAdmin = result?.members.filter(m => m.role === "ADMIN").length === 1;
+  return <section className="hs-panel space-y-5">
+    <div>
+      <h2 className="flex items-center gap-2 text-lg font-bold"><Users size={20} className="text-emerald-700"/>اعضای سازمان
+        {result && <Badge>{result.members.length.toLocaleString("fa-IR")} نفر</Badge>}
+      </h2>
+      <p className="mt-2 text-slate-500">برای افزودن عضو، ایمیلی را وارد کنید که قبلاً در حسابا ثبت‌نام کرده است.</p>
+    </div>
+    <form onSubmit={add} className="grid grid-cols-[2fr_1fr_auto] items-end gap-3 rounded-xl bg-slate-50 p-4 pe-24">
+      <label>ایمیل عضو<Input name="email" type="email" required maxLength={320} dir="ltr" placeholder="name@example.com" className="mt-2"/></label>
+      <label>نقش<Select name="role" defaultValue="VIEWER" className="mt-2">{options}</Select></label>
+      <Button type="submit" disabled={busy || !result} loading={pending === "add"}><UserPlus size={16}/>افزودن عضو</Button>
     </form>
-    {error && <p role="alert" className="mt-5 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error} <button type="button" className="font-semibold underline" onClick={() => setRevision((value) => value + 1)}>تلاش دوباره</button></p>}
-    {message && <p role="status" className="mt-5 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{message}</p>}
-    {loading ? <p role="status" className="mt-6 text-sm text-slate-600">در حال دریافت فهرست اعضا…</p> : result && <div className="mt-6 overflow-x-auto"><table className="w-full min-w-[620px] text-right text-sm"><thead className="border-b border-slate-200 text-slate-500"><tr><th className="px-3 py-3 font-medium">عضو</th><th className="px-3 py-3 font-medium">ایمیل</th><th className="px-3 py-3 font-medium">نقش</th><th className="px-3 py-3 font-medium">عملیات</th></tr></thead><tbody>{result.members.map((member) => <tr key={member.id} className="border-b border-slate-100 last:border-0"><td className="px-3 py-4 font-semibold text-slate-900">{member.user.name}{member.userId === currentUserId && <span className="mr-2 text-xs font-normal text-slate-500">(شما)</span>}</td><td className="px-3 py-4" dir="ltr">{member.user.email}</td><td className="px-3 py-4"><select aria-label={`نقش ${member.user.name}`} value={member.role} disabled={pending !== null} onChange={(event) => void changeRole(member, event.target.value as Role)} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">{Object.entries(roles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></td><td className="px-3 py-4"><button type="button" disabled={pending !== null} onClick={() => setRemoving(member)} className="text-sm font-semibold text-red-700 underline underline-offset-4 disabled:opacity-50">حذف دسترسی</button></td></tr>)}</tbody></table></div>}
-    {removing && <div role="alertdialog" aria-modal="true" aria-labelledby="remove-member-title" aria-describedby="remove-member-description" className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-5"><div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"><h3 id="remove-member-title" className="font-modam text-xl font-bold">حذف دسترسی عضو</h3><p id="remove-member-description" className="mt-3 text-sm leading-7 text-slate-600">دسترسی «{removing.user.name}» به این سازمان حذف می‌شود. اطلاعات مالی سازمان حذف نمی‌شوند.</p><div className="mt-5 flex flex-wrap gap-2"><button type="button" disabled={pending !== null} onClick={() => void remove()} className="rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{pending === `remove:${removing.id}` ? "در حال حذف…" : "حذف دسترسی"}</button><button type="button" disabled={pending !== null} onClick={() => setRemoving(null)} className={secondary}>انصراف</button></div></div></div>}
+    {!target && <SettingsFeedback error={error} message={message}/>}
+    {error && !target && <Button variant="outline" disabled={busy} onClick={() => setRevision(v=>v+1)}>بازخوانی فهرست</Button>}
+    {loading ? <p role="status">در حال دریافت فهرست اعضا…</p> : result && <ul className="divide-y divide-slate-100">
+      {result.members.map(member => {
+        const protectedAdmin = onlyAdmin && member.role === "ADMIN";
+        return <li key={member.id} className="flex items-center gap-4 py-3 pe-24">
+          <span className="grid size-11 place-items-center rounded-xl bg-emerald-50 font-bold text-emerald-800">{Array.from(member.user.name)[0]}</span>
+          <div className="min-w-0 flex-1">
+            <p className="break-words font-bold">{member.user.name} {member.userId === currentUserId && <Badge tone="success">شما</Badge>}</p>
+            <bdi className="block break-all text-right text-xs text-slate-500" dir="ltr">{member.user.email}</bdi>
+          </div>
+          {protectedAdmin && <span className="text-xs text-slate-500">تنها مدیر سازمان</span>}
+          <div className="w-40"><Select aria-label={"نقش "+member.user.name} value={member.role} disabled={busy || protectedAdmin}
+            onChange={event => { setError(""); setMessage(""); setChanging({member,role:event.target.value as Role}); }}>{options}</Select></div>
+          <Button variant="ghost" className="text-rose-700" disabled={busy || protectedAdmin}
+            onClick={() => {setError(""); setMessage(""); setRemoving(member);}}><UserMinus size={16}/>حذف دسترسی</Button>
+        </li>;
+      })}
+    </ul>}
+    {target && <Modal title={removing ? "حذف دسترسی عضو" : "تغییر نقش عضو"}
+      description={changing ? `نقش «${target.user.name}» از ${roles[target.role]} به ${roles[changing.role]} تغییر کند؟` :
+        `دسترسی «${target.user.name}» به سازمان حذف می‌شود. اطلاعات مالی سازمان باقی می‌ماند.`}
+      open onOpenChange={open => {if (!open && !pending) {setRemoving(null); setChanging(null); setError("");}}}>
+      <p className="mb-4 break-all text-right text-slate-600" dir="ltr">{target.user.email}</p>
+      <SettingsFeedback error={error}/>
+      <div className="mt-4 flex gap-3">
+        <Button variant="outline" disabled={!!pending} onClick={() => {setRemoving(null); setChanging(null); setError("");}}>انصراف</Button>
+        <Button variant={removing ? "danger" : "primary"} loading={!!pending}
+          onClick={() => changing ? changeRole(changing.member,changing.role) : remove()}>{removing ? "حذف دسترسی" : "تأیید تغییر نقش"}</Button>
+      </div>
+    </Modal>}
   </section>;
 }
