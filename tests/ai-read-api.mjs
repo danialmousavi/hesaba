@@ -53,6 +53,11 @@ try {
   assert.equal((await call({ tool: "financial_summary", fiscalYearId: "invalid" })).status, 400);
   const years = await call({ tool: "list_fiscal_years" }); assert.equal(years.status, 200, await years.clone().text());
   assert.deepEqual((await years.json()).result.years.map((year) => year.id), [fiscalYearId]);
+  const ranking = await call({tool:"party_ranking",purpose:"RECEIVABLE",fiscalYearId});
+  assert.equal(ranking.status,200);
+  assert.equal((await ranking.json()).result.total,"0");
+  assert.equal((await call({tool:"party_ranking",purpose:"PAYABLE",fiscalYearId:foreignYearId})).status,404);
+  assert.equal((await call({tool:"financial_summary",fiscalYearId,period:"invalid"})).status,400);
   const summary = await call({ tool: "financial_summary", fiscalYearId }); assert.equal(summary.status, 200, await summary.clone().text());
   assert.equal((await summary.json()).result.profit, "0");
   assert.equal((await call({ tool: "trial_balance", fiscalYearId: foreignYearId })).status, 404);

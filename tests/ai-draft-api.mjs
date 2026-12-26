@@ -21,7 +21,16 @@ try {
   ollama = createHttpServer(async (request, response) => {
     assert.equal(request.url, "/api/chat");
     let body = ""; for await (const chunk of request) body += chunk;
-    const payload = JSON.parse(body); assert.equal(payload.stream, false); assert.equal(payload.think, false); if (payload.format !== undefined) assert.equal(typeof payload.format, "object");
+    const payload = JSON.parse(body);
+    assert.equal(payload.think, false);
+    if (payload.stream) {
+      assert.equal(payload.format, undefined);
+      response.writeHead(200, { "content-type": "application/x-ndjson" });
+      response.write(JSON.stringify({message:{content:"پاسخ "},done:false}) + "\n");
+      response.end(JSON.stringify({message:{content:"آزمایشی"},done:true}));
+      return;
+    }
+    assert.equal(payload.stream, false); if (payload.format !== undefined) assert.equal(typeof payload.format, "object");
     response.writeHead(200, { "content-type": "application/json" }); response.end(JSON.stringify({ message: { content: reply } }));
   });
   await new Promise((resolve, reject) => ollama.listen(ollamaPort, "127.0.0.1", (error) => error ? reject(error) : resolve()));
@@ -151,8 +160,67 @@ try {
   assert.equal((await fetch(workflowEndpoint, { method: "POST" })).status, 403);
   const paymentWorkflow = await workflow({ action: "SUPPLIER_PAYMENT" }); assert.equal(paymentWorkflow.status, 200, await paymentWorkflow.clone().text()); const paymentWorkflowBody = await paymentWorkflow.json(); assert.equal(paymentWorkflowBody.workflow.action, "SUPPLIER_PAYMENT"); assert.ok(paymentWorkflowBody.workflow.fields.some((field) => field.name === "partyId"));
   const accountWorkflow = await workflow({ action: "PARTY_ACCOUNT_LINK", purpose: "PAYABLE" }); assert.equal(accountWorkflow.status, 200, await accountWorkflow.clone().text()); assert.equal((await accountWorkflow.json()).workflow.next, "CONFIRM_PARTY_ACCOUNT_LINK");
+  const interactive = async message => {
+    const response = await fetch(chatEndpoint, {method:"POST", headers, body:JSON.stringify({message, fiscalYearId, interactive:true})});
+    assert.equal(response.status, 200, await response.clone().text());
+    return response.json();
+  };
+  const sale = await interactive("برای علی دو عدد چاپگر فاکتور فروش بزن");
+  assert.equal(sale.workflowAction,"SALE");
+  assert.equal(sale.seed.fields.quantity,"2");
+  assert.equal(sale.seed.hints.partyId,"علی");
+  assert.equal(sale.seed.hints.productId,"چاپگر");
+  assert.equal((await interactive("از شرکت پارس فاکتور خرید ثبت کن")).workflowAction,"PURCHASE");
+  assert.equal((await interactive("سند حسابداری بساز")).workflowAction,"JOURNAL");
+  assert.equal((await interactive("کاربر جدید اضافه کن")).kind,"message");
+  assert.equal((await interactive("بیشترین بدهکارم کیه؟")).report.tool,"party_ranking");
+  for (const action of ["ACCOUNT","YEAR","MEMBER","ORGANIZATION","ROLE","REVOKE"]) {
+    assert.equal((await workflow({action})).status,403);
+  }
+  const purchaseOptions = (await (await workflow({action:"PURCHASE"})).json()).workflow;
+  assert.ok(purchaseOptions.parties.some(p=>p.value===supplierId));
+  assert.ok(!purchaseOptions.parties.some(p=>p.value===foreignSupplierId));
+  const party = await interactive("یه مشتری به نام علی محمدی بساز");
+  assert.equal(party.workflowAction,"CREATE_PARTY");
+  assert.deepEqual(party.seed.fields,{name:"علی محمدی", role:"CUSTOMER"});
+  assert.equal((await interactive("شرکت پارس رو تأمین‌کننده ثبت کن")).seed.fields.role, "SUPPLIER");
+  assert.equal((await interactive("یک خدمت جدید تعریف کن")).seed.fields.type, "SERVICE");
+  const goods = await interactive("کالای چاپگر با قیمت ۴۰ میلیون تومان تعریف کن");
+  assert.equal(goods.seed.fields.salePrice,"400000000");
+  const expense = await interactive("امروز دو میلیون تومان بابت اجاره پرداخت کردم");
+  assert.equal(expense.workflowAction,"EXPENSE");
+  assert.equal(expense.seed.fields.amount,"20000000");
+  assert.equal(expense.seed.fields.description,"اجاره");
+  const income = await interactive("امروز ۵ میلیون درآمد داشتم");
+  assert.equal(income.workflowAction,"INCOME");
+  assert.equal(income.seed.amountHint,"5 میلیون");
+  assert.equal(income.seed.fields.amount,undefined);
+  assert.equal((await interactive("از علی ۱۲۳٬۰۰۰ ریال دریافت کردم")).seed.partyQuery,"علی");
+  assert.equal((await interactive("به شرکت پارس ۲ میلیون پرداخت کردم")).workflowAction,"SUPPLIER_PAYMENT");
+  assert.equal((await interactive("دریافت از مشتری ثبت کن")).seed.partyQuery,undefined);
+  assert.equal((await interactive("هزینه ثبت نکن")).kind,"message");
+  const choices = await (await workflow({action:"INCOME",fiscalYearId})).json();
+  assert.ok(choices.workflow.fields.find(f=>f.name==="categoryAccountId").options.some(o=>o.value===revenueId));
+  const previousReply = reply;
+  reply = JSON.stringify({action:"EXPENSE", subject:"کرایه"});
+  const indirect = await interactive("کرایه ۵۰ هزار تومان خرج شد");
+  assert.equal(indirect.workflowAction,"EXPENSE");
+  assert.equal(indirect.seed.fields.description,"کرایه");
+  reply = previousReply;
   const greeting = await chat("سلام"); assert.equal(greeting.status, 200, await greeting.clone().text()); assert.equal((await greeting.json()).kind, "message");
   const summary = await chat("خلاصه عملکرد این سال را بگو"); assert.equal(summary.status, 200, await summary.clone().text()); assert.equal((await summary.json()).kind, "report");
+  const statement = await chat("سود و زیان این سال چقدر است؟");
+  assert.equal((await statement.json()).report.tool, "profit_loss");
+  const streamed = await fetch(chatEndpoint, {
+    method: "POST", headers: { ...headers, accept: "application/x-ndjson" },
+    body: JSON.stringify({ message: "سود و زیان چیست؟", fiscalYearId }),
+  });
+  assert.equal(streamed.status, 200);
+  assert.match(streamed.headers.get("content-type"), /application\/x-ndjson/);
+  const chunks = (await streamed.text()).trim().split("\n").map(line => JSON.parse(line));
+  assert.equal(chunks.map(part => part.text).join(""), "پاسخ آزمایشی");
+  assert.equal(chunks.at(-1).done, true);
+  assert.equal(chunks.at(-1).navigation.href, "/dashboard/reports/profit-loss");
   const intent = await chat("یک پیش‌نویس درآمد بساز"); assert.equal(intent.status, 200, await intent.clone().text()); assert.equal((await intent.json()).kind, "draft");
   const masterIntent = await chat("یک مشتری جدید ثبت کن"); assert.equal(masterIntent.status, 200, await masterIntent.clone().text()); const masterIntentBody = await masterIntent.json(); assert.equal(masterIntentBody.kind, "workflow"); assert.equal(masterIntentBody.workflowAction, "CREATE_PARTY");
   reply = "کدینگ حساب‌ها برای تعریف حساب‌های مالی استفاده می‌شود.";

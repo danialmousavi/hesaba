@@ -13,7 +13,7 @@ function hidden() {
 }
 
 async function lockActiveAdmin(tx: Prisma.TransactionClient, context: OrganizationContext, request: Request) {
-  if (context.experimental && request.headers.get("x-expected-organization-id") !== context.organizationId) throw new OrganizationContextError(409, "سازمان تغییر کرده است؛ صفحه را دوباره بارگذاری کنید.");
+  if (request.headers.get("x-expected-organization-id") !== context.organizationId) throw new OrganizationContextError(409, "سازمان تغییر کرده است؛ صفحه را دوباره بارگذاری کنید.");
   await tx.$queryRaw`SELECT id FROM "Organization" WHERE id = ${context.organizationId} FOR UPDATE`;
   if (context.experimental) {
     await tx.$queryRaw`SELECT id FROM "Session" WHERE id = ${context.sessionId} AND "userId" = ${context.userId} FOR UPDATE`;
@@ -22,11 +22,12 @@ async function lockActiveAdmin(tx: Prisma.TransactionClient, context: Organizati
   }
   await tx.$queryRaw`SELECT id FROM "Membership" WHERE "userId" = ${context.userId} AND "organizationId" = ${context.organizationId} FOR SHARE`;
   const actor = await tx.membership.findUnique({ where: { userId_organizationId: { userId: context.userId, organizationId: context.organizationId } }, select: { role: true } });
+  if (!context.experimental && await tx.membership.count({where:{userId:context.userId}})!==1) throw new OrganizationContextError(409,"مدیریت اعضا به یک سازمان مشخص نیاز دارد.");
   if (!actor || actor.role !== "ADMIN") throw new OrganizationContextError(403, "فقط مدیر سازمان می‌تواند اعضا را مدیریت کند.");
 }
 
 export async function PATCH(request: Request, context: { params: Promise<{ membershipId: string }> }) {
-  if (!activeOrganizationTestEnabled()) return hidden();
+  if (!activeOrganizationTestEnabled() && !request.headers.has("x-expected-organization-id")) return hidden();
   if (request.headers.get("origin") !== new URL(request.url).origin) return Response.json({ error: "مبدأ درخواست معتبر نیست." }, { ...options, status: 403 });
   const parsed = roleSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: parsed.error.issues[0]?.message ?? "نقش عضو معتبر نیست." }, { ...options, status: 400 });
@@ -59,7 +60,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ membe
 }
 
 export async function DELETE(request: Request, context: { params: Promise<{ membershipId: string }> }) {
-  if (!activeOrganizationTestEnabled()) return hidden();
+  if (!activeOrganizationTestEnabled() && !request.headers.has("x-expected-organization-id")) return hidden();
   if (request.headers.get("origin") !== new URL(request.url).origin) return Response.json({ error: "مبدأ درخواست معتبر نیست." }, { ...options, status: 403 });
   const { membershipId } = await context.params;
   if (!z.string().cuid().safeParse(membershipId).success) return Response.json({ error: "عضو پیدا نشد." }, { ...options, status: 404 });

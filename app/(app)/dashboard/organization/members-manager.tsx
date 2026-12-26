@@ -12,7 +12,7 @@ type Role = "ADMIN" | "ACCOUNTANT" | "VIEWER";
 type Member = { id: string; userId: string; role: Role; createdAt: string; user: { name: string; email: string } };
 const roles: Record<Role, string> = { ADMIN: "مدیر", ACCOUNTANT: "حسابدار", VIEWER: "مشاهده‌گر" };
 
-export function MembersManager({ currentUserId }: { currentUserId: string }) {
+export function MembersManager({ currentUserId, organizationId }: { currentUserId: string; organizationId:string }) {
   const router = useRouter();
   const [changing,setChanging] = useState<{member:Member; role:Role} | null>(null);
   const [result, setResult] = useState<{ members: Member[] } | null>(null);
@@ -28,7 +28,7 @@ export function MembersManager({ currentUserId }: { currentUserId: string }) {
     async function load() {
       setLoading(true);
       try {
-        const response = await fetch("/api/organization/members", { cache: "no-store", signal: controller.signal });
+        const response = await fetch("/api/organization/members", { cache: "no-store", headers:{"x-expected-organization-id":organizationId}, signal: controller.signal });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "دریافت فهرست اعضا انجام نشد.");
         if (!controller.signal.aborted) { setResult(data); setError(""); }
@@ -38,14 +38,14 @@ export function MembersManager({ currentUserId }: { currentUserId: string }) {
     }
     void load();
     return () => controller.abort();
-  }, [revision]);
+  }, [revision,organizationId]);
 
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget, data = new FormData(form);
     setError(""); setMessage(""); setPending("add");
     try {
-      const response = await fetch("/api/organization/members", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: data.get("email"), role: data.get("role") }) });
+      const response = await fetch("/api/organization/members", { method: "POST", headers: { "content-type": "application/json", "x-expected-organization-id":organizationId }, body: JSON.stringify({ email: data.get("email"), role: data.get("role") }) });
       const body = await response.json();
       if (!response.ok) { setError(body.error || "افزودن عضو انجام نشد."); return; }
       form.reset(); setMessage(`«${body.member.user.name}» به سازمان اضافه شد.`); setRevision((value) => value + 1);
@@ -57,7 +57,7 @@ export function MembersManager({ currentUserId }: { currentUserId: string }) {
     if (role === member.role) return;
     setError(""); setMessage(""); setPending(`role:${member.id}`);
     try {
-      const response = await fetch(`/api/organization/members/${encodeURIComponent(member.id)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ role }) });
+      const response = await fetch(`/api/organization/members/${encodeURIComponent(member.id)}`, { method: "PATCH", headers: { "content-type": "application/json", "x-expected-organization-id":organizationId }, body: JSON.stringify({ role }) });
       const body = await response.json();
       if (!response.ok) { setError(body.error || "تغییر نقش انجام نشد."); return; }
       setChanging(null);
@@ -71,7 +71,7 @@ export function MembersManager({ currentUserId }: { currentUserId: string }) {
     if (!removing) return;
     setError(""); setMessage(""); setPending(`remove:${removing.id}`);
     try {
-      const response = await fetch(`/api/organization/members/${encodeURIComponent(removing.id)}`, { method: "DELETE" });
+      const response = await fetch(`/api/organization/members/${encodeURIComponent(removing.id)}`, { method: "DELETE", headers:{"x-expected-organization-id":organizationId} });
       const body = await response.json();
       if (!response.ok) { setError(body.error || "حذف دسترسی انجام نشد."); return; }
       if (removing.userId === currentUserId) router.refresh();

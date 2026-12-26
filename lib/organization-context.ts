@@ -28,11 +28,12 @@ export async function organizationContext(request: Request, noMembershipStatus: 
 
 // Call inside the same transaction as the write. The expected organization is only a precondition.
 export async function guardOrganizationWrite(tx: Prisma.TransactionClient, context: OrganizationContext, request: Request, allowedRoles: Role[]) {
-  if (!context.experimental) return;
-  if (request.headers.get("x-expected-organization-id") !== context.organizationId) throw new OrganizationContextError(409, "سازمان تغییر کرده است؛ صفحه را دوباره بارگذاری کنید.");
-  await tx.$queryRaw`SELECT id FROM "Session" WHERE id = ${context.sessionId} AND "userId" = ${context.userId} FOR UPDATE`;
-  const session = await tx.session.findFirst({ where: { id: context.sessionId, userId: context.userId, expiresAt: { gt: new Date() } }, select: { activeOrganizationId: true } });
-  if (!session || session.activeOrganizationId !== context.organizationId) throw new OrganizationContextError(409, "سازمان تغییر کرده است؛ صفحه را دوباره بارگذاری کنید.");
+  if ((context.experimental || request.headers.has("x-expected-organization-id")) && request.headers.get("x-expected-organization-id") !== context.organizationId) throw new OrganizationContextError(409, "سازمان تغییر کرده است. صفحه را دوباره بارگذاری کنید.");
+  if (context.experimental) {
+    await tx.$queryRaw`SELECT id FROM "Session" WHERE id = ${context.sessionId} AND "userId" = ${context.userId} FOR UPDATE`;
+    const session = await tx.session.findFirst({ where: { id: context.sessionId, userId: context.userId, expiresAt: { gt: new Date() } }, select: { activeOrganizationId: true } });
+    if (!session || session.activeOrganizationId !== context.organizationId) throw new OrganizationContextError(409, "سازمان تغییر کرده است؛ صفحه را دوباره بارگذاری کنید.");
+  }
   await tx.$queryRaw`SELECT id FROM "Membership" WHERE "userId" = ${context.userId} AND "organizationId" = ${context.organizationId} FOR SHARE`;
   const member = await tx.membership.findUnique({ where: { userId_organizationId: { userId: context.userId!, organizationId: context.organizationId } }, select: { role: true } });
   if (!member || !allowedRoles.includes(member.role)) throw new OrganizationContextError(403, "دسترسی مجاز نیست.");
@@ -40,10 +41,11 @@ export async function guardOrganizationWrite(tx: Prisma.TransactionClient, conte
 
 // Keep the session and membership stable until the data snapshot has been read.
 export async function guardOrganizationRead(tx: Prisma.TransactionClient, context: OrganizationContext) {
-  if (!context.experimental) return;
-  await tx.$queryRaw`SELECT id FROM "Session" WHERE id = ${context.sessionId} AND "userId" = ${context.userId} FOR SHARE`;
-  const session = await tx.session.findFirst({ where: { id: context.sessionId, userId: context.userId, expiresAt: { gt: new Date() } }, select: { activeOrganizationId: true } });
-  if (!session || session.activeOrganizationId !== context.organizationId) throw new OrganizationContextError(409, "سازمان تغییر کرده است؛ صفحه را دوباره بارگذاری کنید.");
+  if (context.experimental) {
+    await tx.$queryRaw`SELECT id FROM "Session" WHERE id = ${context.sessionId} AND "userId" = ${context.userId} FOR SHARE`;
+    const session = await tx.session.findFirst({ where: { id: context.sessionId, userId: context.userId, expiresAt: { gt: new Date() } }, select: { activeOrganizationId: true } });
+    if (!session || session.activeOrganizationId !== context.organizationId) throw new OrganizationContextError(409, "سازمان تغییر کرده است؛ صفحه را دوباره بارگذاری کنید.");
+  }
   await tx.$queryRaw`SELECT id FROM "Membership" WHERE "userId" = ${context.userId} AND "organizationId" = ${context.organizationId} FOR SHARE`;
   const member = await tx.membership.findUnique({ where: { userId_organizationId: { userId: context.userId, organizationId: context.organizationId } }, select: { role: true } });
   if (!member) throw new OrganizationContextError(403, "دسترسی مجاز نیست.");

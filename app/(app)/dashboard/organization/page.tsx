@@ -1,6 +1,5 @@
 import { Building2, ShieldCheck } from "lucide-react";
 import { readOrganizationPage } from "@/lib/organization-page";
-import { activeOrganizationTestEnabled } from "@/lib/active-organization";
 import { Badge } from "@/components/ui/primitives";
 import { MembersManager } from "./members-manager";
 import { OrganizationForm } from "./organization-form";
@@ -39,6 +38,6 @@ export default async function OrganizationPage() {
           </div>)}
       </section>
     </div>
-    {activeOrganizationTestEnabled() && admin && <MembersManager key={organization.id} currentUserId={member.userId}/>}
+    {admin && <MembersManager organizationId={organization.id} key={organization.id} currentUserId={member.userId}/>}
   </section>;
 }

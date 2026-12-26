@@ -1,4 +1,5 @@
 import "server-only";
+import { chatLines } from "./chat-lines";
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:11434";
 const DEFAULT_MODEL = "qwen3.5:4b";
@@ -100,7 +101,7 @@ export async function requestOllamaText(messages: Array<{ role: "system" | "user
       headers: { "content-type": "application/json", Accept: "application/json" },
       cache: "no-store",
       signal: AbortSignal.timeout(CHAT_TIMEOUT_MS),
-      body: JSON.stringify({ model, stream: false, think: false, options: { temperature: 0.2 }, messages }),
+      body: JSON.stringify({ model, stream: false, think: false, options: { temperature: 0.2, num_predict: 640 }, messages }),
     });
     if (!response.ok) return { ok: false as const, code: "UNAVAILABLE" as const };
     const body: unknown = await response.json().catch(() => null);
@@ -111,4 +112,54 @@ export async function requestOllamaText(messages: Array<{ role: "system" | "user
   } catch {
     return { ok: false as const, code: "UNAVAILABLE" as const };
   }
+}
+
+export async function streamOllamaText(
+  messages: Parameters<typeof requestOllamaText>[0],
+  signal: AbortSignal,
+  navigation?: { title: string; href: string; description: string },
+) {
+  const baseUrl = configuredBaseUrl();
+  if (!baseUrl) return null;
+  const model = configuredModel();
+  const controller = new AbortController();
+  const response = await fetch(endpoint(baseUrl, "api/chat"), {
+    method: "POST", cache: "no-store", redirect: "error",
+    headers: { "content-type": "application/json" },
+    signal: AbortSignal.any([signal, controller.signal, AbortSignal.timeout(90_000)]),
+    body: JSON.stringify({ model, stream: true, think: false, options: { temperature: 0.2, num_predict: 640 }, messages }),
+  }).catch(() => null);
+  if (!response?.ok || !response.body) return null;
+  const events = chatLines(response.body);
+  const encode = (data: object) => new TextEncoder().encode(JSON.stringify(data) + "\n");
+  let length = 0;
+  let nonempty = false;
+  return new ReadableStream<Uint8Array>({
+    async start(output) {
+      try {
+        for await (const event of events) {
+          if (!event || typeof event !== "object" || "error" in event) break;
+          const part = "message" in event ? event.message : null;
+          const text = part && typeof part === "object" && "content" in part ? part.content : "";
+          if (typeof text !== "string" || (length += text.length) > 4000) break;
+          if (text) {
+            nonempty ||= !!text.trim();
+            output.enqueue(encode({ text }));
+          }
+          if ("done" in event && event.done === true && nonempty) {
+            output.enqueue(encode({ done: true, model, navigation }));
+            output.close();
+            return;
+          }
+        }
+      } catch {
+        if (controller.signal.aborted) return;
+      }
+      if (!controller.signal.aborted) {
+        output.enqueue(encode({ error: "پاسخ مدل کامل نشد. دوباره تلاش کنید." }));
+        output.close();
+      }
+    },
+    cancel() { controller.abort(); },
+  });
 }

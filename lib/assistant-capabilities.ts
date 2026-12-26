@@ -22,15 +22,15 @@ export type AssistantCapability = {
 };
 
 export const assistantCapabilities: AssistantCapability[] = [
-  { title: "فاکتورهای خرید", href: "/dashboard/purchase-invoices", description: "پیش‌نویس خرید و ثبت بدهی تأمین‌کننده را مدیریت می‌کند.", operations: ["مشاهده خرید", "پیش‌نمایش و ثبت"], access: "GUIDE", keywords: /(فاکتور(?:‌?های?)?[\s‌]+خرید|خرید از ت[اأ]مین)/u },
+  { title: "فاکتورهای خرید", href: "/dashboard/purchase-invoices", description: "پیش‌نویس خرید و ثبت بدهی تأمین‌کننده را مدیریت می‌کند.", operations: ["مشاهده خرید", "پیش‌نمایش و ثبت"], access: "DRAFT", keywords: /(فاکتور(?:‌?های?)?[\s‌]+خرید|خرید از ت[اأ]مین)/u },
   { title: "نمای کلی", href: "/dashboard", description: "شاخص‌های درآمد، هزینه، سود و آخرین اسناد را نشان می‌دهد.", operations: ["بررسی سریع وضعیت مالی"], access: "READ", keywords: /(داشبورد|نمای کلی|خلاصه)/u },
-  { title: "سازمان من", href: "/dashboard/organization", description: "مشخصات سازمان و در حالت آزمایشی، اعضا و نقش‌ها را مدیریت می‌کند.", operations: ["ویرایش مشخصات", "مدیریت عضو و نقش"], access: "GUIDE", keywords: /(سازمان|اعضا|نقش|کاربر)/u },
+  { title: "سازمان من", href: "/dashboard/organization", description: "مدیر می‌تواند نام، اعضا و نقش‌ها را پس از تأیید تغییر دهد.", operations: ["ویرایش مشخصات", "مدیریت عضو و نقش"], access: "CONFIRM", keywords: /(سازمان|اعضا|نقش|کاربر)/u },
   { title: "پروفایل و امنیت", href: "/dashboard/profile", description: "نام، رمز عبور و نشست‌های حساب کاربری را مدیریت می‌کند.", operations: ["ویرایش پروفایل", "تغییر رمز", "مدیریت نشست"], access: "GUIDE", keywords: /(پروفایل|رمز|گذرواژه|امنیت|حساب کاربری)/u },
-  { title: "سال مالی", href: "/dashboard/fiscal-years", description: "سال مالی ایجاد، بسته و عملیات اختتامیه را پیش‌نمایش می‌کند.", operations: ["ایجاد سال", "پیش‌نمایش اختتامیه", "بستن سال"], access: "GUIDE", keywords: /(سال مالی|اختتام|بستن سال|انتقال مانده)/u },
-  { title: "کدینگ حساب‌ها", href: "/dashboard/accounts", description: "حساب‌های دارایی، بدهی، سرمایه، درآمد و هزینه را تعریف و مدیریت می‌کند.", operations: ["تعریف حساب", "ویرایش و غیرفعال‌سازی حساب"], access: "GUIDE", keywords: /(کدینگ|حساب‌ها|حسابها|حساب درآمد|حساب هزینه|صندوق|بانک)/u },
+  { title: "سال مالی", href: "/dashboard/fiscal-years", description: "سال مالی ایجاد، بسته و عملیات اختتامیه را پیش‌نمایش می‌کند.", operations: ["ایجاد سال", "پیش‌نمایش اختتامیه", "بستن سال"], access: "CONFIRM", keywords: /(سال مالی|اختتام|بستن سال|انتقال مانده)/u },
+  { title: "کدینگ حساب‌ها", href: "/dashboard/accounts", description: "حساب‌های دارایی، بدهی، سرمایه، درآمد و هزینه را تعریف و مدیریت می‌کند.", operations: ["تعریف حساب", "ویرایش و غیرفعال‌سازی حساب"], access: "CONFIRM", keywords: /(کدینگ|حساب‌ها|حسابها|حساب درآمد|حساب هزینه|صندوق|بانک)/u },
   { title: "مشتریان و تأمین‌کنندگان", href: "/dashboard/parties", description: "اشخاص، مشتریان، تأمین‌کنندگان و حساب‌های مرتبط آن‌ها را مدیریت می‌کند.", operations: ["ثبت شخص", "ویرایش شخص", "تخصیص حساب دریافتنی/پرداختنی"], access: "GUIDE", keywords: /(مشتری|تأمین|تامین|شخص|طرف حساب)/u },
   { title: "کالا و خدمات", href: "/dashboard/products", description: "کالا، خدمت، واحد و قیمت‌های فروش را مدیریت می‌کند.", operations: ["ثبت کالا یا خدمت", "ویرایش قیمت و واحد"], access: "GUIDE", keywords: /(کالا|خدمت|محصول|قیمت فروش)/u },
-  { title: "اسناد حسابداری", href: "/dashboard/journal", description: "اسناد دوطرفه را ایجاد، بررسی، نهایی یا برگشت می‌کند.", operations: ["ثبت سند", "نهایی‌سازی", "برگشت سند"], access: "GUIDE", keywords: /(سند حسابداری|دفتر روزنامه|بدهکار|بستانکار|برگشت سند)/u },
+  { title: "اسناد حسابداری", href: "/dashboard/journal", description: "اسناد دوطرفه را ایجاد، بررسی، نهایی یا برگشت می‌کند.", operations: ["ثبت سند", "نهایی‌سازی", "برگشت سند"], access: "DRAFT", keywords: /(سند حسابداری|دفتر روزنامه|بدهکار|بستانکار|برگشت سند)/u },
   { title: "درآمد و هزینه", href: "/dashboard/transactions", description: "پیش‌نویس و ثبت نهایی درآمد و هزینه را مدیریت می‌کند.", operations: ["ساخت پیش‌نویس درآمد", "ساخت پیش‌نویس هزینه", "ثبت نهایی در صفحه عملیات"], access: "CONFIRM", keywords: /(درآمد|هزینه|فروش نقدی|خرج)/u },
   { title: "فاکتورهای فروش", href: "/dashboard/invoices", description: "فاکتور فروش را ایجاد، صادر، چاپ یا ابطال می‌کند.", operations: ["ساخت پیش‌نویس", "صدور", "چاپ", "ابطال"], access: "CONFIRM", keywords: /(فاکتور|صورتحساب|فروش)/u },
   { title: "دریافت از مشتریان", href: "/dashboard/receipts", description: "دریافت‌ها و تخصیص آن‌ها به فاکتورهای مشتری را ثبت می‌کند.", operations: ["ثبت دریافت", "تخصیص به فاکتور"], access: "GUIDE", keywords: /(دریافت|وصول|پرداخت مشتری)/u },
@@ -47,4 +47,8 @@ export function assistantNavigation(message: string) {
   return assistantCapabilities.find((capability) => capability.keywords.test(message)) ?? null;
 }
 
-export const assistantCapabilityContext = assistantCapabilities.map(({ title, href, description, operations, access }) => `- ${title} (${href}) [سطح دستیار: ${access}] — ${description} کارها: ${operations.join("، ")}.`).join("\n");
+export function assistantCapabilityContext(message: string) {
+  const relevant = assistantCapabilities.filter(item => item.keywords.test(message)).slice(0, 3);
+  const topics = assistantCapabilities.map(item => item.title).join("، ");
+  return [topics, ...relevant.map(item => `${item.title} · ${item.description} کارها: ${item.operations.join("، ")}`)].join("\n");
+}

@@ -9,6 +9,7 @@ export async function POST(request: Request) {
   if (!origin || origin !== new URL(request.url).origin) return Response.json({ error: "مبدأ درخواست معتبر نیست." }, { ...options, status: 403 });
   const context = await organizationContext(request, 403).catch((error: unknown) => error instanceof Error ? error : new Error("Organization resolution failed"));
   if (context instanceof Error) return organizationContextError(context) ?? Response.json({ error: "دریافت سازمان انجام نشد." }, { ...options, status: 500 });
+  if (context.role === "VIEWER") return Response.json({ error: "مشاهده‌گر اجازهٔ ثبت ندارد." }, { ...options, status: 403 });
   const input = assistantWorkflowInputSchema.safeParse(await request.json().catch(() => null));
   if (!input.success) return Response.json({ error: "درخواست گردش کار دستیار معتبر نیست." }, { ...options, status: 400 });
   try {

@@ -10,7 +10,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   await connection();
   const enabled = activeOrganizationTestEnabled();
   const { member } = await readOrganizationPage(async () => null);
-  const organizationId = enabled ? member.organizationId : undefined;
+  const organizationId = member.organizationId;
   const date = new Intl.DateTimeFormat("fa-IR", {
     dateStyle: "full", timeZone: "Asia/Tehran",
   }).format(new Date());
