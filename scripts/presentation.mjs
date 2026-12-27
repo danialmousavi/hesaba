@@ -9,7 +9,8 @@ import pg from "pg";
 import { setupDemo } from "./demo-data.mjs";
 
 config({path:".env.local",quiet:true});
-const check=process.argv.includes("--check");
+const desktop=process.argv.includes("--desktop");
+const check=desktop || process.argv.includes("--check");
 const host="127.0.0.1";
 const name="hesaba_demo_"+randomBytes(8).toString("hex");
 const credentials={email:"demo@example.invalid",password:randomBytes(10).toString("base64url")};
@@ -78,7 +79,11 @@ async function run(){
     if(i===79)throw new Error("سرور آماده نشد. "+log);
     await sleep(350);
   }
-  const {status,posted}=await setupDemo(db,base,credentials);
+  const {status,posted,fixture}=await setupDemo(db,base,credentials,desktop);
+  if (desktop) {
+    const { checkDesktop } = await import("../tests/desktop.mjs");
+    await checkDesktop({base, credentials, ...fixture});
+  }
   console.log("✓ گزارش‌ها، تراز و مانده‌ها بررسی شدند. تعداد اسناد نهایی",posted);
   console.log(status.available ? "✓ Ollama · "+status.model : "⚠ "+status.error+" گزارش‌های مستقیم فعال‌اند.");
   if(check)return;

@@ -103,6 +103,7 @@ export function Settlements(props: Props) {
       </div>
       {!editing && canWrite && !recovery && storage === "ready" && <Button id="new-settlement" onClick={() => showForm(true)}><Plus size={18}/>{label} جدید</Button>}
     </div>
+    {!canWrite && <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">{incoming ? "نقش مشاهده‌گر اجازه ثبت دریافت ندارد." : "نقش مشاهده‌گر اجازه ثبت پرداخت ندارد."}</p>}
     {canWrite && storage === "failed" && <p role="alert" className="hs-panel text-red-800">اطلاعات درخواست قبلی یا حافظه نشست در دسترس نیست. پیش از ادامه سوابق را بررسی کنید.</p>}
     {canWrite && recovery && <div className="hs-panel space-y-3 text-sm leading-7">
       <h2 className="font-bold">درخواست با نتیجه نامشخص · {rial(recovery.amount)}</h2>

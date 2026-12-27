@@ -1,14 +1,14 @@
 import { operationFrom, operationSeed, requiresAdmin, operationLabels } from "@/lib/assistant-operations";
 import { detectEntry, extractEntry, entryActions, normalizeEntry } from "@/lib/assistant-entry";
 import { z } from "zod";
-import { runAiReadTool } from "@/lib/ai-read-tools";
+import { answerReports, planReports, reportContextSchema } from "@/lib/assistant-reports";
 import { requestOllamaJson, requestOllamaText, streamOllamaText } from "@/lib/ollama";
 import { organizationContext, organizationContextError } from "@/lib/organization-context";
 import { assistantCapabilityContext, assistantNavigation } from "@/lib/assistant-capabilities";
 
 const options = { headers: { "Cache-Control": "private, no-store" } };
 const historyItem = z.strictObject({ role: z.enum(["user", "assistant"]), content: z.string().trim().min(1).max(1_000) });
-const inputSchema = z.strictObject({ message: z.string().trim().min(1).max(1_500), interactive: z.boolean().optional(), fiscalYearId: z.string().cuid().optional(), history: z.array(historyItem).max(8).default([]) });
+const inputSchema = z.strictObject({ message: z.string().trim().min(1).max(1_500), interactive: z.boolean().optional(), reportContext: reportContextSchema.optional(), fiscalYearId: z.string().cuid().optional(), history: z.array(historyItem).max(8).default([]) });
 const greeting = /^(?:سلام(?: علیکم)?|درود|hello|hi)[!؟?.،\s]*$/i;
 const draftRequest = /(?:^|\s)(?:یک\s+)?(?:پیش[\s‌]*نویس).{0,80}(?:بساز|آماده کن|ایجاد کن)|(?:بساز|ایجاد کن|آماده کن).{0,80}(?:پیش[\s‌]*نویس|فاکتور|درآمد|هزینه)|(?:ثبت|صدور).{0,80}(?:فاکتور|درآمد|هزینه)|(?:فاکتور|درآمد|هزینه).{0,80}(?:را\s+)?(?:ثبت|بساز|ایجاد کن|صادر کن)/u;
 const masterDataDraftRequest = /(?:مشتری|تأمین(?:‌|\s)?کننده|تامین(?:‌|\s)?کننده|شخص|کالا|محصول|خدمت).{0,80}(?:ثبت کن|بساز|ایجاد کن)|(?:ثبت کن|بساز|ایجاد کن).{0,80}(?:مشتری|تأمین(?:‌|\s)?کننده|تامین(?:‌|\s)?کننده|شخص|کالا|محصول|خدمت)/u;
@@ -18,8 +18,6 @@ const partyAccountWorkflowRequest = /(?:وصل کن|اتصال بده|تعریف
 const blankPartyCreateRequest = /^(?:یک\s+)?(?:مشتری|تأمین(?:‌|\s)?کننده|تامین(?:‌|\s)?کننده|شخص)(?:\s+جدید)?\s+(?:ثبت کن|بساز|ایجاد کن)[.!؟?\s]*$/u;
 const blankProductCreateRequest = /^(?:یک\s+)?(?:کالا|محصول|خدمت)(?:\s+جدید)?\s+(?:ثبت کن|بساز|ایجاد کن)[.!؟?\s]*$/u;
 const guideQuestion = /[؟?]|(?:چطور|چگونه|کجا|چیست|چه\s+طور|می\s*توانم|میتوانم)/u;
-const financialSummary = /(خلاصه|عملکرد|سود|زیان|درآمد|هزینه)/u;
-const trialBalance = /(تراز آزمایشی|تراز)/u;
 
 const proposedEntry = z.strictObject({
   action: z.enum([...entryActions,"UNKNOWN"]),
@@ -45,7 +43,6 @@ async function classifyEntry(message: string) {
   return { action, seed };
 }
 
-function formattedAmount(value: string) { return `${BigInt(value).toLocaleString("fa-IR")} ریال`; }
 
 export async function POST(request: Request) {
   const origin = request.headers.get("origin");
@@ -55,10 +52,13 @@ export async function POST(request: Request) {
   const input = inputSchema.safeParse(await request.json().catch(() => null));
   if (!input.success) return Response.json({ error: "پیام دستیار معتبر نیست." }, { ...options, status: 400 });
   const message = input.data.message.replace(/ي/g,"ی").replace(/ك/g,"ک");
-  const explaining = /چیست|چیه|تعریف|توضیح|چطور|چگونه|کجاست|راهنمای|فرق|تفاوت|یعنی چه/u.test(message);
-  const wantsTrial = !explaining && trialBalance.test(message);
-  const wantsProfit = !explaining && /سود\s*(?:و|یا)\s*زیان|صورت سود/u.test(message);
-  const wantsSummary = !explaining && financialSummary.test(message);
+  const previous = input.data.reportContext;
+  const plan = planReports(message, previous?.fiscalYearId === input.data.fiscalYearId ? previous : undefined);
+  const commands = message.split(/(?:\s+و\s+|،|؛|\n|سپس|بعدش)/).filter(part =>
+    /ثبت کن|بساز|ایجاد کن|بزن|اضافه کن|صادر کن|پرداخت کردم|دریافت کردم/.test(part));
+  if (commands.length > 1 || (commands.length && /گزارش|مقایسه|تراز|بدهکاران|طلبکاران|چقدر سود/.test(message))) {
+    return Response.json({ kind: "message", content: "برای بازبینی جداگانه، هر عملیات ثبتی را در یک پیام بفرستید. هنوز هیچ تغییری انجام نشده است." }, options);
+  }
   const navigation = assistantNavigation(message);
   if (input.data.interactive && /سال مالی/.test(message) && /ببند|انتقال مانده|اختتامیه|بستن/.test(message)) {
     return Response.json({kind:"message",content:"بستن سال مالی به بررسی اسناد و تأیید مدیر نیاز دارد. در صفحهٔ سال مالی پیش‌نمایش انتقال را بررسی کنید.",navigation:{title:"مدیریت سال مالی",href:"/dashboard/fiscal-years",description:"بررسی پیش‌نویس‌ها و اختتامیه"}},options);
@@ -113,38 +113,15 @@ export async function POST(request: Request) {
     if (!input.data.fiscalYearId) return Response.json({ kind: "message", content: "برای آماده‌کردن پیش‌نویس، ابتدا یک سال مالی باز را انتخاب کنید." }, options);
     return Response.json({ kind: "draft", content: "در حال آماده‌سازی پیش‌نویس پیشنهادی هستم. پیش از ثبت، آن را به شما نشان می‌دهم." }, options);
   }
-  const ranking = !explaining && /بدهکار|طلبکار|بستانکار|بیشترین بدهی|بیشترین طلب/.test(message) && !wantsTrial;
-  const period = /ماه (?:قبل|پیش|گذشته)/.test(message) ? "previous_month" : /این ماه|ماه جاری/.test(message) ? "month" : message.includes("امروز")?"today":undefined;
-  const dateLabel = (range:{from:string;to:string}) => {
-    const format = (iso:string)=>new Intl.DateTimeFormat("fa-IR",{timeZone:"UTC"}).format(new Date(iso));
-    return period ? " · "+format(range.from)+" تا "+format(range.to) : "";
-  };
-  if ((ranking || wantsSummary || wantsTrial || wantsProfit) && !input.data.fiscalYearId) return Response.json({ kind: "message", content: "برای پاسخ مالی دقیق، یک سال مالی را انتخاب کنید." }, options);
   try {
-    if (ranking && input.data.fiscalYearId) {
-      const payable=/طلبکار|بستانکار|بیشترین بدهی به/.test(message);
-      const report=await runAiReadTool(context,{tool:"party_ranking",fiscalYearId:input.data.fiscalYearId,purpose:payable?"PAYABLE":"RECEIVABLE"});
-      if(!report || report.tool!=="party_ranking") return Response.json({error:"سال مالی پیدا نشد."},{...options,status:404});
-      const title=payable?"طلبکاران":"بدهکاران";
-      const heading=title+" · کل سال مالی «"+report.fiscalYear.name+"»";
-      const details=report.rows.map((r,i)=>(i+1).toLocaleString("fa-IR")+" · "+r.name+" ("+r.code+") · "+formattedAmount(r.balance));
-      const content=report.count ? [heading,"جمع "+report.count.toLocaleString("fa-IR")+" نفر · "+formattedAmount(report.total),...details,report.count>10?"۱۰ ماندهٔ بزرگ‌تر نمایش داده شده‌اند.":""].join("\n") : heading+" · ماندهٔ مثبتی وجود ندارد.";
-      return Response.json({kind:"report",content,report,navigation:{title:"مانده اشخاص",href:"/dashboard/reports/party-balances",description:"جزئیات حساب‌های دریافتنی و پرداختنی"}},options);
-    }
-    if (wantsTrial && input.data.fiscalYearId) {
-      const report = await runAiReadTool(context, { tool: "trial_balance", fiscalYearId: input.data.fiscalYearId, period });
-      if (!report || report.tool !== "trial_balance") return Response.json({ error: "سال مالی پیدا نشد." }, { ...options, status: 404 });
-      return Response.json({ kind: "report", content: `تراز آزمایشی «${report.fiscalYear.name}»${dateLabel(report.range)} آماده است: جمع بدهکار ${formattedAmount(report.totals.debit)} و جمع بستانکار ${formattedAmount(report.totals.credit)} است.${report.truncated ? " نمایش ردیف‌ها در گزارش کامل محدود شده است." : ""}`, report }, options);
-    }
-    if (wantsProfit && input.data.fiscalYearId) {
-      const report = await runAiReadTool(context, { tool: "profit_loss", fiscalYearId: input.data.fiscalYearId, period });
-      if (!report || report.tool !== "profit_loss") return Response.json({ error: "سال مالی پیدا نشد." }, { ...options, status: 404 });
-      return Response.json({ kind: "report", content: `سود و زیان «${report.fiscalYear.name}»${dateLabel(report.range)} بر اساس اسناد نهایی، به ریال`, report }, options);
-    }
-    if (wantsSummary && input.data.fiscalYearId) {
-      const report = await runAiReadTool(context, { tool: "financial_summary", fiscalYearId: input.data.fiscalYearId, period });
-      if (!report || report.tool !== "financial_summary") return Response.json({ error: "سال مالی پیدا نشد." }, { ...options, status: 404 });
-      return Response.json({ kind: "report", content: `خلاصه «${report.fiscalYear.name}»${dateLabel(report.range)}: درآمد ${formattedAmount(report.revenue)}، هزینه ${formattedAmount(report.expenses)} و سود یا زیان ${formattedAmount(report.profit)} است. ${report.postedCount.toLocaleString("fa-IR")} سند نهایی و ${report.draftCount.toLocaleString("fa-IR")} پیش‌نویس دارید.`, report: { ...report, totals: { revenue: report.revenue, expenses: report.expenses, profit: report.profit } } }, options);
+    if (plan) {
+      if (plan.clarification) return Response.json({ kind: "message", content: plan.clarification }, options);
+      if (!input.data.fiscalYearId) return Response.json({ kind: "message", content: "برای پاسخ مالی دقیق، یک سال مالی را انتخاب کنید." }, options);
+      if (plan.topics) {
+        const answer = await answerReports(context, input.data.fiscalYearId, plan);
+        if (!answer) return Response.json({ error: "سال مالی پیدا نشد." }, { ...options, status: 404 });
+        return Response.json(answer, options);
+      }
     }
     const messages: Parameters<typeof requestOllamaText>[0] = [
       { role: "system", content: `دستیار فارسی حسابا هستی. کوتاه و دقیق، با متن ساده پاسخ بده. نقش کاربر ${context.role} است. مشاهده‌گر فقط اجازه خواندن دارد. هرگز عدد مالی حدس نزن یا ادعای ثبت عملیات نکن. ثبت نیاز به تأیید جدا دارد. برای راهنمایی فقط از این قابلیت‌ها استفاده کن:

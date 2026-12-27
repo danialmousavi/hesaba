@@ -8,7 +8,7 @@ const DateObject = DateObjectModule.default ?? DateObjectModule;
 const id = () => "c" + randomUUID().replaceAll("-", "");
 const millions = n => String(n * 1_000_000);
 
-export async function setupDemo(db, base, credentials) {
+export async function setupDemo(db,base,credentials,desktop=false) {
   const signup = await fetch(base + "/api/auth/sign-up/email", {
     method:"POST", headers:{origin:base,"content-type":"application/json"},
     body:JSON.stringify({name:"سارا کیانی", ...credentials}),
@@ -75,10 +75,11 @@ export async function setupDemo(db, base, credentials) {
       await api("receipts",{requestKey:randomUUID(),fiscalYearId,partyId:customerId,date:date(month),amount,
         method:"BANK_TRANSFER",settlementAccountId:bank,allocations:[{invoiceId:invoice.id,amount}]});
     }
+    return invoice.id;
   }
   await sale(baran,0,line(support,3,20),60,services);
   await sale(rezaei,2,line(keys,4,20),0);
-  await sale(ali,5,line(printer,2,100),50);
+  const invoiceId=await sale(ali,5,line(printer,2,100),50);
   await api("invoices",{fiscalYearId,customerId:baran,date:today,lines:[line(keys,2,20),line(support,1,20)]});
   const {invoice:purchase}=await api("purchase-invoices",{fiscalYearId,supplierId:supplier,supplierReference:"A-204",date:date(1),
     taxAccountId:null,lines:[{...line(keys,4,15),debitAccountId:stock}]});
@@ -101,6 +102,23 @@ export async function setupDemo(db, base, credentials) {
   assert.equal(trial.totals.debit,trial.totals.credit);
   assert.notEqual(trial.totals.debit,"0");
   assert.equal((await ask("این ماه چقدر سود کردم؟")).profit,millions(200));
+  const chat = (message, reportContext) => api("ai/chat", {message, reportContext, fiscalYearId, interactive:true});
+  const combined = await chat("سود و تراز این ماه");
+  assert.ok(combined.content.includes("۲۰۰٬۰۰۰٬۰۰۰ ریال") && combined.content.includes("جمع بدهکار"));
+  assert.equal(combined.sections[0].report.totals.profit, millions(200));
+  assert.equal(combined.sections[1].report.totals.debit, combined.sections[1].report.totals.credit);
+  const previous = await chat("ماه قبل چی؟", combined.reportContext);
+  assert.equal(previous.sections.length, 2);
+  assert.equal(previous.report.profit, millions(50));
+  const compare = await chat("با ماه قبل مقایسه کن", combined.reportContext);
+  assert.equal(compare.sections.length, 4);
+  assert.ok(compare.tips.some(t => t.includes("۱۵۰٬۰۰۰٬۰۰۰ ریال افزایش")));
+  const stale = await chat("ماه قبل چی؟", {...combined.reportContext, fiscalYearId:id()});
+  assert.equal(stale.kind, "message");
+  const balances = await chat("بدهکاران و طلبکاران");
+  assert.equal(balances.sections.length, 2);
+  assert.ok(balances.sections[1].content.includes("۴۰٬۰۰۰٬۰۰۰"));
+  assert.equal((await chat("فاکتور بساز و یک هزینه ثبت کن")).kind, "message");
   const debtors=await ask("بیشترین بدهکارم کیه؟");
   assert.equal(debtors.rows[0].name,"علی محمدی");
   assert.equal(debtors.rows[0].balance,millions(150));
@@ -111,5 +129,11 @@ export async function setupDemo(db, base, credentials) {
     await res.text();
   }
   const status=await api("ai/status").catch(error=>({error:error.message}));
-  return {status,posted:summary.postedCount};
+  let fixture;
+  if (desktop) {
+    const {entry}=await api("journal-entries",{fiscalYearId,number:900,date:today,description:"آزمون ویرایش",
+      lines:[{accountId:cash,debit:"100",credit:"0"},{accountId:bank,debit:"0",credit:"100"}]});
+    fixture={invoiceId, entryId:entry.id};
+  }
+  return {status,posted:summary.postedCount,fixture};
 }

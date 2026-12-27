@@ -52,8 +52,8 @@ try {
   const headers = (user) => ({ cookie: user.cookie, origin: base, "content-type": "application/json" });
   const ownerPage = await fetch(`${base}/dashboard/invoices`, { headers: headers(owner) });
   assert.equal(ownerPage.status, 200);
-  const ownerHtml = await ownerPage.text();
-  assert.ok(ownerHtml.includes("فاکتورهای فروش") && ownerHtml.includes("فاکتور جدید") && ownerHtml.includes("Customer") && ownerHtml.includes("Original product"));
+  const ownerHtml = (await ownerPage.text()).replaceAll("<!-- -->", "");
+  assert.ok(ownerHtml.includes("فاکتورهای فروش") && ownerHtml.includes("فاکتور فروش جدید") && ownerHtml.includes("Customer") && ownerHtml.includes("Original product"));
   const viewerPage = await fetch(`${base}/dashboard/invoices`, { headers: headers(viewer) });
   assert.equal(viewerPage.status, 200);
   assert.ok((await viewerPage.text()).includes("نقش مشاهده‌گر اجازه ثبت فاکتور ندارد"));

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "next dev",
     "demo": "node scripts/presentation.mjs",
+    "test:desktop": "node scripts/presentation.mjs --desktop",
     "demo:check": "node scripts/presentation.mjs --check",
     "build": "next build",
     "start": "next start",

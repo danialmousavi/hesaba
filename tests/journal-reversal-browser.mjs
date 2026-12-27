@@ -1,32 +1,8 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { withChrome } from "./chrome-session.mjs";
 
 export async function testJournalReversalBrowser({ chromePath, base, cookie, sourceId, invoiceId, paidInvoiceId, closingYearId, closingEquityId }) {
-  const root = await realpath(tmpdir());
-  const profile = await mkdtemp(path.join(root, "hesaba-reversal-ui-"));
-  const resolved = await realpath(profile);
-  if (path.dirname(resolved).toLowerCase() !== root.toLowerCase() || !path.basename(resolved).startsWith("hesaba-reversal-ui-")) throw new Error("Unsafe browser profile path");
-  const chrome = spawn(chromePath, ["--headless=new", "--disable-gpu", "--no-sandbox", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", `--user-data-dir=${resolved}`, "about:blank"], { windowsHide: true, stdio: "ignore" });
-  let socket;
-  try {
-    let port;
-    for (let i = 0; i < 100 && !port; i++) { try { port = Number((await readFile(path.join(resolved, "DevToolsActivePort"), "utf8")).split("\n")[0]); } catch { /* starting */ } if (!port) await new Promise((resolve) => setTimeout(resolve, 100)); }
-    assert.ok(port, "Browser did not start");
-    const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json();
-    socket = new WebSocket(target.webSocketDebuggerUrl);
-    await new Promise((resolve, reject) => { socket.addEventListener("open", resolve, { once: true }); socket.addEventListener("error", reject, { once: true }); });
-    let sequence = 0;
-    const pending = new Map();
-    socket.addEventListener("message", (event) => { const data = JSON.parse(event.data); if (data.id && pending.has(data.id)) { const task = pending.get(data.id); pending.delete(data.id); if (data.error) task.reject(new Error(data.error.message)); else task.resolve(data.result); } });
-    const call = (method, params = {}) => new Promise((resolve, reject) => { const id = ++sequence; pending.set(id, { resolve, reject }); socket.send(JSON.stringify({ id, method, params })); });
-    async function evaluate(expression) { const result = await call("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }); if (result.exceptionDetails) throw new Error(result.exceptionDetails.text); return result.result.value; }
-    async function until(expression, message) { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await new Promise((resolve) => setTimeout(resolve, 100)); } throw new Error(message); }
-    await call("Network.enable");
-    for (const part of cookie.split("; ")) { const at = part.indexOf("="); if (at > 0) await call("Network.setCookie", { url: base, name: part.slice(0, at), value: part.slice(at + 1) }); }
-    await call("Page.enable");
+  return withChrome({ chromePath, base, cookie }, async ({ call, evaluate, until }) => {
     if (closingYearId) {
       await call("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
       await call("Page.navigate", { url: `${base}/dashboard/fiscal-years` });
@@ -111,9 +87,5 @@ export async function testJournalReversalBrowser({ chromePath, base, cookie, sou
     assert.ok(await evaluate(`!document.querySelector('#journal-' + ${JSON.stringify(targetId)} + ' a[href$="/edit"]')`), "Reversal draft must not offer editing");
     console.log("Journal reversal browser checks passed.");
     return targetId;
-  } finally {
-    socket?.close();
-    if (chrome.exitCode === null) { chrome.kill(); await new Promise((resolve) => { chrome.once("exit", resolve); setTimeout(resolve, 3000); }); }
-    await rm(resolved, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
-  }
+  });
 }

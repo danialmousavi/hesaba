@@ -52,6 +52,7 @@ export function Invoices(props: Props) {
       {editor ? <Button variant="outline" disabled={saving} onClick={() => switchEditor(null)}><ArrowRight size={17} />بازگشت به فهرست</Button> :
         canWrite && <Button onClick={() => switchEditor("new")}><FilePlus2 size={18} />فاکتور {label} جدید</Button>}
     </div>
+    {!canWrite && <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">نقش مشاهده‌گر اجازه ثبت فاکتور ندارد.</p>}
     {editor ? (
       !openYears.length || !parties.length || !products.length || (props.purchase && !props.accounts.length) ?
         <div className="hs-panel space-y-3 text-sm leading-7">
