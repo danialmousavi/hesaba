@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "next dev",
+    "demo": "node scripts/presentation.mjs",
+    "demo:check": "node scripts/presentation.mjs --check",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",

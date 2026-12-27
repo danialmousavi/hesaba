@@ -1,3 +1,5 @@
+import { presentationEnabled } from "@/lib/presentation";
+import { PresentationGuide } from "./presentation-guide";
 import { Workspace } from "./workspace";
 import { SignOutButton } from "./sign-out-button";
 import { activeOrganizationTestEnabled } from "@/lib/active-organization";
@@ -23,6 +25,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         organizationPicker={enabled ? <OrganizationPicker /> : null}
         signOut={<SignOutButton />}
       >
+        {presentationEnabled() && <PresentationGuide />}
         {children}
       </Workspace>
       <AssistantLauncher />

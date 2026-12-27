@@ -10,11 +10,6 @@ import { chatLines } from "@/lib/chat-lines";
 import { ModelStatus } from "./model-status";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { DateObject } from "react-multi-date-picker";
-import persian from "react-date-object/calendars/persian";
-import gregorian from "react-date-object/calendars/gregorian";
-import persianFa from "react-date-object/locales/persian_fa";
-import gregorianEn from "react-date-object/locales/gregorian_en";
 
 type Year = { status:"OPEN"|"CLOSED"; id: string; name: string; startDate: string; endDate: string };
 type FinancialDraft = { kind: "INCOME" | "EXPENSE"; fiscalYearId: string; date: string; amount: string; description: string; paymentMethod: "CASH" | "BANK_TRANSFER" | "OTHER"; categoryAccountId: string; settlementAccountId: string };
@@ -30,7 +25,6 @@ type ChatMessage = Completion & { source?: string; id: number; role: "user" | "a
 const field = "block w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100";
 const nextStepClass = "rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-900 hover:bg-emerald-100";
 const money = (value: string) => BigInt(value).toLocaleString("fa-IR");
-const persianDate = (value: string) => new DateObject({ date: value, format: "YYYY-MM-DD", calendar: gregorian, locale: gregorianEn }).convert(persian, persianFa);
 const kindLabel = (kind: Draft["kind"]) => kind === "INCOME" ? "درآمد" : kind === "EXPENSE" ? "هزینه" : kind === "INVOICE" ? "فاکتور فروش" : kind === "PARTY" ? "شخص" : "کالا یا خدمت";
 const welcome: ChatMessage = { id: 0, role: "assistant", content: "سلام! من دستیار حسابا هستم. گزارش بگیرید یا عملیاتی مثل «امروز دو میلیون تومان بابت اجاره پرداخت کردم» بنویسید. موارد ناقص را می‌پرسم و قبل از ثبت، پیش‌نمایش می‌دهم." };
 
@@ -66,7 +60,7 @@ function productCompletion(product: { name: string; code: string }): Completion 
   };
 }
 
-export function AssistantWorkspace({ years, canDraft, canLinkAccounts, organizationId }: { organizationId:string; years: Year[]; canDraft: boolean; canLinkAccounts: boolean }) {
+export function AssistantWorkspace({ demo, years, canDraft, canLinkAccounts, organizationId }: { demo:boolean; organizationId:string; years: Year[]; canDraft: boolean; canLinkAccounts: boolean }) {
   const [yearId, setYearId] = useState(years.find(y=>y.status==="OPEN")?.id ?? years[0]?.id ?? ""), [message, setMessage] = useState(""), [messages, setMessages] = useState<ChatMessage[]>([welcome]);
   const [pending, setPending] = useState(false), [error, setError] = useState(""), [confirmation, setConfirming] = useState<{ id: number; draft: Draft } | null>(null);
   const guideHistory = useRef<Array<{role:"user" | "assistant";content:string}>>([]);
@@ -172,6 +166,18 @@ export function AssistantWorkspace({ years, canDraft, canLinkAccounts, organizat
               }}>{step.label}</button>)}
           </div>}
         </article>)}{partial ? <p className="whitespace-pre-wrap break-words rounded-2xl bg-white p-4 text-sm leading-8">{partial}</p> : pending && <div role="status" className="ml-auto w-fit rounded-2xl rounded-br-md border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">دستیار در حال پاسخ‌گویی است…</div>}</div>
+      {demo && !entry && <div className="flex flex-wrap items-center gap-2 px-5 pt-4">
+        <span className="text-xs font-bold text-teal-800">نمونهٔ ارائه</span>
+        {[
+          ["تحلیل مالی","این ماه چقدر سود کردم؟"],
+          ["بدهکاران","بیشترین بدهکارم کیه؟"],
+          ["فاکتور","برای علی دو عدد چاپگر فاکتور فروش بزن"],
+          ["هزینه","امروز دو میلیون تومان بابت اجاره نقدی پرداخت کردم"],
+          ["مدل محلی","سود و زیان چیست؟ در یک جمله ساده توضیح بده"],
+        ].map(([label,prompt])=><button key={label} type="button" disabled={pending} title={prompt}
+          className="rounded-full bg-teal-50 px-3 py-2 text-xs font-medium text-teal-900 hover:bg-teal-100"
+          onClick={()=>setMessage(prompt)}>{label}</button>)}
+      </div>}
       {entry?.workflowAction ? isOperation(entry.workflowAction) ? <OperationCard yearId={yearId} key={entry.id} action={entry.workflowAction} organizationId={organizationId} seed={entry.seed} onComplete={result=>complete(entry.id,result)}/> : <WorkflowCard key={entry.id} action={entry.workflowAction} seed={entry.seed} years={years} defaultFiscalYearId={yearId} canLinkAccounts={canLinkAccounts} onComplete={result=>complete(entry.id,result)}/> : <form onSubmit={(event) => void send(event)} className="border-t border-slate-100 bg-white p-4 sm:p-5"><div className="flex items-end gap-3"><textarea aria-label="پیام به دستیار" onKeyDown={e => { if(e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {e.preventDefault(); void send();} }} value={message} onChange={(event) => setMessage(event.target.value)} rows={2} maxLength={1500} placeholder="پیامتان را بنویسید…" className={`${field} resize-none`} />{sending ? <Button variant="outline" onClick={() => active.current?.abort()}>توقف</Button> : <Button type="submit" disabled={pending || !message.trim()}>ارسال</Button>}</div>{error && <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-sm leading-6 text-red-700">{error}</p>}</form>}
     </section>
     <aside className="h-fit rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="font-modam text-lg font-bold">زمینه مالی</h2><label className="mt-5 block text-sm font-medium">سال مالی<select value={yearId} onChange={(event) => setYearId(event.target.value)} disabled={!years.length || pending || !!entry} className={`mt-2 ${field}`}>{years.length ? years.map((year) => <option key={year.id} value={year.id}>{year.name}{year.status==="CLOSED"?" · بسته":""}</option>) : <option>سال مالی ندارید</option>}</select></label><p className="mt-4 text-xs leading-6 text-slate-500">سال انتخابی فقط برای گزارش‌ها و پیش‌نویس مالی استفاده می‌شود.</p><div className="mt-5 max-h-[39vh] space-y-2 overflow-y-auto pe-1"><div className="flex items-center justify-between"><p className="text-sm font-semibold">پیشنهادهای سریع</p><Button variant="ghost" disabled={pending || !!entry || messages.length < 2} onClick={() => {guideHistory.current = [];setMessages([welcome]);setError("");setMessage("");}}>گفت‌وگوی جدید</Button></div>{["خلاصه عملکرد این سال را بگو", "این ماه چقدر سود کردم؟", "بیشترین بدهکارم کیه؟", "طلبکاران را نشان بده", "سود و زیان این سال چقدر است؟", "تراز آزمایشی را نشان بده", "کدینگ حساب‌ها چیست و کجاست؟", ...(canDraft ? ["یک مشتری جدید ثبت کن", "یک تأمین‌کننده جدید ثبت کن", "یک کالای جدید ثبت کن", "یک خدمت جدید تعریف کن", "دریافت از مشتری ثبت کن", "پرداخت به تأمین‌کننده ثبت کن", "یک پیش‌نویس درآمد بساز", "یک پیش‌نویس هزینه بساز", "یک فاکتور فروش بساز", "فاکتور خرید ثبت کن", "یک سند حسابداری بساز"] : []), ...(canLinkAccounts?["یک حساب جدید بساز","سال مالی جدید ایجاد کن","نام سازمان را تغییر بده","کاربر جدید اضافه کن","نقش عضو را تغییر بده","دسترسی عضو را حذف کن"]:[]), "دریافت از مشتری را از کجا ثبت کنم؟", "پرداخت به تأمین‌کننده کجاست؟", "چگونه سال مالی را ببندم؟"].map((item) => <button key={item} type="button" disabled={pending || !!entry} onClick={() => void send(undefined, item)} className="block w-full rounded-xl bg-slate-50 px-3 py-2.5 text-right text-sm text-slate-700 hover:bg-emerald-50 hover:text-emerald-900 disabled:opacity-50">{item}</button>)}</div></aside>
