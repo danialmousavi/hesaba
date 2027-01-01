@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import { ChevronDown, Landmark, PackageOpen } from "lucide-react";
 import { toast } from "sonner";
 import { Button, EmptyState } from "@/components/ui/primitives";
 import { organizationFetch as fetch } from "@/lib/organization-fetch";
@@ -25,6 +26,77 @@ const money = (value: string) => BigInt(value).toLocaleString("fa-IR");
 const account = (a: DebitAccount) => a.code + " · " + a.name;
 const pageSize = 10;
 const uncertain = "نتیجه ثبت نامشخص است. ابتدا فاکتورهای ثبت‌شده و اسناد را بررسی کنید.";
+
+const quantity = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 3 });
+
+function PurchaseDetails({ invoice }: { invoice: Purchase }) {
+  const { lines, totals, taxAccount } = invoice;
+  const debits = new Map<string, bigint>();
+  for (const line of lines) {
+    const label = account(line.debitAccount);
+    debits.set(label, (debits.get(label) ?? 0n) + BigInt(line.amounts.taxableAmount));
+  }
+
+  return <section aria-label="جزئیات خرید" className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+    <header className="flex items-center gap-3 border-b border-violet-100 bg-violet-50/70 px-5 py-4">
+      <span className="grid size-10 place-items-center rounded-xl bg-violet-100 text-violet-700"><PackageOpen size={21}/></span>
+      <h3 className="font-modam text-base font-bold text-slate-900">اقلام فاکتور</h3>
+      <span className="rounded-full border border-violet-200 bg-white px-2.5 py-1 text-xs font-semibold text-violet-800">{lines.length.toLocaleString("fa-IR")} ردیف</span>
+      <span className="mr-auto text-xs text-slate-600">مبالغ به ریال</span>
+    </header>
+    <div className="overflow-x-auto">
+      <table aria-label="اقلام فاکتور خرید" className="w-full min-w-[680px] text-right tabular-nums">
+        <thead className="bg-slate-50 text-xs text-slate-600">
+          <tr className="[&>th]:px-4 [&>th]:py-3 [&>th]:font-medium">
+            <th scope="col">کالا یا خدمت</th>
+            <th scope="col" className="text-center">تعداد</th>
+            <th scope="col" className="text-left">قیمت واحد</th>
+            <th scope="col" className="text-left">تخفیف</th>
+            <th scope="col" className="text-left">مالیات</th>
+            <th scope="col" className="text-left">مبلغ نهایی</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100 text-slate-700">
+          {lines.map((line, index) => <tr key={line.position} className="transition-colors hover:bg-violet-50/40 [&>td]:whitespace-nowrap [&>td]:px-4 [&>td]:py-4 [&>td]:text-left">
+            <th scope="row" className="min-w-48 max-w-80 px-4 py-4 font-semibold text-slate-900">
+              <div className="flex items-start gap-3">
+                <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-slate-100 text-xs text-slate-600">{(index + 1).toLocaleString("fa-IR")}</span>
+                <div className="leading-6">{line.productName}
+                  {debits.size > 1 && <p className="text-xs font-normal text-slate-500">{account(line.debitAccount)}</p>}
+                  {line.amounts.taxAmount !== "0" && <p className="text-xs font-normal text-slate-500">پیش از مالیات {money(line.amounts.taxableAmount)}</p>}
+                </div>
+              </div>
+            </th>
+            <td><span className="block text-center">{quantity.format(Number(line.quantity))}</span></td>
+            <td>{money(line.unitPrice)}</td>
+            <td className={line.amounts.discountAmount === "0" ? "text-slate-400" : "text-emerald-700"}>{money(line.amounts.discountAmount)}</td>
+            <td className={line.amounts.taxAmount === "0" ? "text-slate-400" : ""}>{money(line.amounts.taxAmount)}</td>
+            <td className="font-bold text-slate-950">{money(line.amounts.total)}</td>
+          </tr>)}
+        </tbody>
+      </table>
+    </div>
+    <div className="flex flex-wrap items-start justify-between gap-6 border-t border-slate-200 bg-slate-50/70 p-5">
+      <div className="min-w-0 flex-1 space-y-3">
+        <h4 className="flex items-center gap-2 text-sm font-semibold text-slate-700"><Landmark size={17} className="text-violet-600"/>حساب‌های بدهکار</h4>
+        <dl className="max-w-sm space-y-2 text-xs leading-6 text-slate-600">
+          {Array.from(debits, ([label, amount]) => <div key={label} className="flex flex-wrap justify-between gap-x-4">
+            <dt>{label}</dt><dd className="font-semibold">{amount.toLocaleString("fa-IR")}</dd>
+          </div>)}
+          {taxAccount && <div className="flex flex-wrap justify-between gap-x-4"><dt>مالیات · {account(taxAccount)}</dt><dd>{money(totals.taxAmount)}</dd></div>}
+        </dl>
+      </div>
+      <dl className="w-80 max-w-full space-y-2 text-sm tabular-nums text-slate-600 [&>div]:flex [&>div]:items-center [&>div]:justify-between [&>div]:gap-3">
+        <div><dt>جمع اقلام</dt><dd>{money(totals.subtotal)}</dd></div>
+        <div><dt>تخفیف</dt><dd className="text-emerald-700">{money(totals.discountAmount)}</dd></div>
+        <div><dt>مالیات</dt><dd>{money(totals.taxAmount)}</dd></div>
+        <div className="mt-3 rounded-xl bg-violet-700 px-4 py-3 font-bold text-white">
+          <dt>جمع فاکتور</dt><dd className="text-lg">{money(totals.total)} <span className="text-xs font-normal">ریال</span></dd>
+        </div>
+      </dl>
+    </div>
+  </section>;
+}
 
 export function PurchaseList({ years, canWrite }: { years: Year[]; canWrite: boolean }) {
   const [year,setYear] = useState("");
@@ -99,19 +171,13 @@ export function PurchaseList({ years, canWrite }: { years: Year[]; canWrite: boo
               <Link href={"/dashboard/journal#journal-" + invoice.journalEntry.id}>مشاهده سند شماره {invoice.journalEntry.number.toLocaleString("fa-IR")} ←</Link>
               <Link href="/dashboard/supplier-payments">پرداخت به تأمین‌کنندگان ←</Link>
             </div>}
-            <Button disabled={pending} variant={open || !draft ? "outline" : "primary"} aria-expanded={open}
+            <Button disabled={pending} variant={open || !draft ? "outline" : "primary"} aria-expanded={open} aria-controls={open ? "purchase-" + invoice.id : undefined}
               onClick={() => { setReview(open ? "" : invoice.id); setError(""); }}>
               {open ? "بستن جزئیات" : draft && canWrite ? "پیش‌نمایش و ثبت خرید" : "مشاهده اقلام"}
+              <ChevronDown size={16} className={open ? "rotate-180" : ""}/>
             </Button>
-            {open && <div className="space-y-3 rounded-xl bg-slate-50 p-4 leading-7">
-              <h3 className="font-bold">جزئیات خرید (ریال)</h3>
-              {invoice.lines.map(l => <div key={l.position} className="border-b border-slate-200 pb-2">
-                <p className="font-semibold">{l.productName} · <bdi>{l.quantity}</bdi> × {money(l.unitPrice)}</p>
-                <p>تخفیف {money(l.amounts.discountAmount)} · مالیات {money(l.amounts.taxAmount)} · جمع {money(l.amounts.total)}</p>
-                <p>بدهکار {account(l.debitAccount)} ‌‌· {money(l.amounts.taxableAmount)}</p>
-              </div>)}
-              <p>جمع اقلام {money(totals.subtotal)} · تخفیف {money(totals.discountAmount)} · مالیات {money(totals.taxAmount)}</p>
-              {invoice.taxAccount && <p>بدهکار مالیات {account(invoice.taxAccount)} · {money(totals.taxAmount)}</p>}
+            {open && <div id={"purchase-" + invoice.id} className="space-y-3 leading-7">
+              <PurchaseDetails invoice={invoice}/>
               {draft && <>
                 {invoice.payable ? <p className="font-bold">بستانکار {account(invoice.payable)} · {money(totals.total)} ریال</p> :
                   <Link className="text-amber-900 underline" href="/dashboard/parties">اتصال حساب پرداختنی تأمین‌کننده در دفتر اشخاص</Link>}
